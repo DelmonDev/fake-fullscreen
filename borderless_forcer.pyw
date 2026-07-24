@@ -3,7 +3,7 @@ Borderless Forcer  —  v2.0
 A premium Windows utility to force any window into borderless/fake-fullscreen mode.
 Author: Delmon  |  Dark UI · No telemetry · Settings persist to JSON
 """
-__version__ = "1.0.0"
+__version__ = "1.1.0"
 GH_REPO = "DelmonDev/borderless-forcer"
 
 # ──────────────────────────────────────────────────────────────────────────────
