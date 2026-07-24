@@ -1260,6 +1260,37 @@ class BorderlessForcer(tk.Tk):
                                     font=FONT_MONO, padx=16)
         self._hwnd_label.pack(side="right")
 
+        # ── Hotkey bar (always visible, inline editable) ─────────────────────
+        hk_frame = tk.Frame(main, bg=C["surface"])
+        hk_frame.pack(fill="x", pady=(0, 1))
+
+        def _make_hk_entry(container, label, var, save_fn):
+            """Compact row: text label + entry + small 'Set' button."""
+            btn_font = ("Segoe UI", 8, "bold")
+            row = tk.Frame(container, bg=C["surface"])
+            row.pack(side="left", padx=(16, 0))
+            tk.Label(row, text=label, bg=C["surface"], fg=C["muted2"],
+                     font=FONT_SMALL).pack(side="left")
+            ent = tk.Entry(row, textvariable=var, width=14,
+                           bg=C["surface2"], fg=C["text"],
+                           insertbackground=C["text"],
+                           font=FONT_SMALL, relief="flat", bd=0)
+            ent.pack(side="left", padx=(4, 0), ipady=2)
+            def _save():
+                save_fn()
+            btn = tk.Label(row, text="Set", bg=C["surface"], fg=C["accent"],
+                           font=btn_font, cursor="hand2", padx=4, pady=2)
+            btn.pack(side="left", padx=(2, 0))
+            btn.bind("<Button-1>", lambda e: _save())
+            btn.bind("<Enter>", lambda e: btn.configure(fg=C["accent_hi"]))
+            btn.bind("<Leave>", lambda e: btn.configure(fg=C["accent"]))
+        _make_hk_entry(hk_frame, "Re-apply:", self._hotkey_var,
+                        self._update_hotkey)
+        _make_hk_entry(hk_frame, "Fake FS:",  self._fake_fs_hotkey_var,
+                        self._update_fake_fs_hotkey)
+
+        # Refresh the hotkey entries from settings on first display
+
         # ── Mode tabs ───────────────────────────────────────────────────────
         tab_bar = tk.Frame(main, bg=C["surface"])
         tab_bar.pack(fill="x")
