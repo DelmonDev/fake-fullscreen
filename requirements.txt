@@ -1,0 +1,7 @@
+# Borderless Forcer — Python dependencies
+# Install with: pip install -r requirements.txt
+
+pywin32>=306
+pystray>=0.19.4
+Pillow>=10.0.0
+keyboard>=0.13.5
