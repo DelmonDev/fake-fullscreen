@@ -266,6 +266,21 @@ def _hide_caption(hwnd):
         pass
 
 
+def _enable_shadow(hwnd):
+    """Add a drop shadow via the window class style (CS_DROPSHADOW). This is the
+    correct, clean way to add a shadow to a custom-chrome window — unlike
+    DwmExtendFrameIntoClientArea which creates a glassy border glow."""
+    if not user32:
+        return
+    try:
+        GCL_STYLE = -26
+        CS_DROPSHADOW = 0x00020000
+        gcs = user32.GetClassLongW(hwnd, GCL_STYLE)
+        user32.SetClassLongW(hwnd, GCL_STYLE, gcs | CS_DROPSHADOW)
+    except Exception:
+        pass
+
+
 def enum_windows() -> list[dict]:
     """Return list of visible, titled windows."""
     results = []
@@ -1112,14 +1127,9 @@ class BorderlessForcer(tk.Tk):
             )
             _hide_caption(hwnd)
             _round_corners(hwnd)
-            # Enable DWM shadow
-            try:
-                dwmapi.DwmExtendFrameIntoClientArea(
-                    hwnd,
-                    ctypes.byref((ctypes.c_int * 4)(-1, -1, -1, -1))
-                )
-            except Exception:
-                pass
+            # Clean drop shadow (not DwmExtendFrameIntoClientArea, which adds a
+            # glassy border glow instead of a proper shadow).
+            _enable_shadow(hwnd)
 
     # ── UI build ─────────────────────────────────────────────────────────────
 
