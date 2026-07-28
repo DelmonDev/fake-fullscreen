@@ -1,0 +1,148 @@
+<!-- @dsCard group="Screens" name="Main window" subtitle="900×620 — full app layout" viewport="920x640" -->
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<style>
+  :root{
+    --bg:#131318; --panel:#1B1B22; --elevated:#23232C;
+    --border:#2E2E3A; --border-strong:#3D3D4C;
+    --text:#F0F0F6; --dim:#9494A6;
+    --accent:#5B8CFF; --accent-hover:#78A2FF;
+    --success:#4CD48B; --danger:#FF6464;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:#0B0B0E;display:flex;justify-content:center;padding:10px;
+       font-family:'Segoe UI Variable','Segoe UI',system-ui,sans-serif;font-size:13px;color:var(--text)}
+  .win{width:900px;height:620px;background:var(--bg);border:1px solid var(--border);border-radius:10px;
+       display:flex;flex-direction:column;overflow:hidden}
+
+  .hdr{display:flex;align-items:center;gap:10px;padding:14px 18px;border-bottom:1px solid var(--border)}
+  .logo{width:28px;height:28px;border-radius:7px;background:linear-gradient(135deg,#5B8CFF,#9B5BFF);
+        display:flex;align-items:center;justify-content:center;font-size:14px}
+  .hdr b{font-size:15px;font-weight:600}
+  .hdr .hint{margin-left:auto;font-size:12px;color:var(--dim)}
+  .kbd{font-size:11px;background:var(--elevated);border:1px solid var(--border-strong);border-bottom-width:2px;
+       border-radius:4px;padding:1px 6px;color:var(--text)}
+
+  .body{flex:1;display:flex;gap:14px;padding:14px;min-height:0}
+  .card{background:var(--panel);border:1px solid var(--border);border-radius:8px;padding:14px;display:flex;flex-direction:column}
+  .left{flex:1;min-width:0}
+  .right{width:340px;display:flex;flex-direction:column;gap:14px;overflow:auto}
+  h3{margin:0 0 4px;font-size:14px;font-weight:600}
+  .sub{font-size:11px;color:var(--dim);margin:0 0 12px}
+
+  .search{background:var(--elevated);border:1px solid var(--border-strong);border-radius:6px;
+          padding:7px 10px;color:var(--dim);font-size:12px;margin-bottom:10px}
+  .list{flex:1;overflow:auto;display:flex;flex-direction:column;gap:2px}
+  .item{display:flex;align-items:center;gap:10px;padding:8px 10px;border-radius:6px;border:1px solid transparent}
+  .item:hover{background:var(--elevated)}
+  .item.sel{background:rgba(91,140,255,.12);border-color:rgba(91,140,255,.45)}
+  .ico{width:24px;height:24px;border-radius:6px;flex:none;display:flex;align-items:center;justify-content:center;font-size:12px}
+  .item .t{flex:1;min-width:0}
+  .item .t b{display:block;font-weight:400;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:13px}
+  .item .t span{font-size:11px;color:var(--dim)}
+  .badge{font-size:9px;font-weight:700;letter-spacing:.06em;padding:2px 7px;border-radius:99px;
+         background:rgba(76,212,139,.15);color:var(--success);border:1px solid rgba(76,212,139,.35)}
+
+  .lbl{font-size:11px;text-transform:uppercase;letter-spacing:.07em;color:var(--dim);margin:10px 0 6px}
+  .chips{display:flex;flex-wrap:wrap;gap:6px}
+  .chip{padding:5px 11px;border-radius:99px;border:1px solid var(--border-strong);background:var(--elevated);
+        font-size:12px;color:var(--text);cursor:pointer}
+  .chip.on{background:rgba(91,140,255,.18);border-color:var(--accent);color:#CFE0FF;font-weight:600}
+  .combo{background:var(--elevated);border:1px solid var(--border-strong);border-radius:6px;
+         padding:7px 11px;display:flex;justify-content:space-between;align-items:center;font-size:12px}
+  .combo span{color:var(--dim);font-size:10px}
+
+  .togglerow{display:flex;align-items:center;gap:8px;padding:5px 0;font-size:12px}
+  .toggle{width:32px;height:17px;border-radius:99px;background:var(--border-strong);position:relative;flex:none}
+  .toggle::after{content:'';position:absolute;top:2px;left:2px;width:13px;height:13px;border-radius:50%;background:#B9B9C6}
+  .toggle.on{background:var(--accent)}
+  .toggle.on::after{left:17px;background:#fff}
+
+  .preview{font-size:11px;color:var(--dim);background:var(--elevated);border-radius:6px;padding:7px 10px;margin:10px 0}
+  .preview b{color:var(--text);font-weight:600}
+
+  .btn{border:1px solid var(--border-strong);background:var(--elevated);color:var(--text);
+       border-radius:6px;padding:8px 14px;font-size:13px;cursor:pointer}
+  .btn.primary{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:600;flex:1}
+  .btn.ghost{background:transparent;border-color:transparent;color:var(--dim);padding:4px 8px}
+  .actions{display:flex;gap:8px;margin-top:4px}
+
+  .ovl{display:flex;align-items:center;gap:8px;padding:7px 8px;border-radius:6px;background:var(--elevated);margin-bottom:6px}
+  .ovl .t{flex:1;min-width:0;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .ovl small{font-size:10px;color:var(--dim)}
+
+  .foot{padding:9px 18px;border-top:1px solid var(--border);display:flex;align-items:center;gap:8px;
+        font-size:12px;color:var(--success)}
+</style>
+</head>
+<body>
+<div class="win">
+  <div class="hdr">
+    <div class="logo">⛶</div><b>FakeFullscreen</b>
+    <span class="badge" style="align-self:center">ADMIN</span>
+    <span class="hint"><span class="kbd">Ctrl</span>+<span class="kbd">Alt</span>+<span class="kbd">F</span> toggles focused window</span>
+  </div>
+
+  <div class="body">
+    <div class="card left">
+      <h3>Open windows</h3>
+      <p class="sub">Pick the window to fullscreen, or add one as an overlay.</p>
+      <div class="search">🔍&nbsp; Filter windows…</div>
+      <div class="list">
+        <div class="item sel"><div class="ico" style="background:linear-gradient(135deg,#5B8CFF,#9B5BFF)">🎮</div>
+          <div class="t"><b>Hollow Knight</b><span>hollow_knight</span></div><span class="badge">ACTIVE</span></div>
+        <div class="item"><div class="ico" style="background:linear-gradient(135deg,#4CD48B,#5B8CFF)">💬</div>
+          <div class="t"><b>Discord — #general</b><span>discord</span></div></div>
+        <div class="item"><div class="ico" style="background:linear-gradient(135deg,#FF8A5B,#FF5B8C)">🦊</div>
+          <div class="t"><b>Mozilla Firefox</b><span>firefox</span></div></div>
+        <div class="item"><div class="ico" style="background:linear-gradient(135deg,#8E8E9C,#5B5B6C)">📁</div>
+          <div class="t"><b>File Explorer</b><span>explorer</span></div></div>
+        <div class="item"><div class="ico" style="background:linear-gradient(135deg,#1DB954,#0E7A36)">🎵</div>
+          <div class="t"><b>Spotify Premium</b><span>spotify</span></div></div>
+      </div>
+      <button class="btn" style="margin-top:10px;align-self:flex-start">⟳ Refresh</button>
+    </div>
+
+    <div class="right">
+      <div class="card">
+        <h3>Fake fullscreen</h3>
+        <p class="sub">Strips the border, letterboxes to the chosen ratio.</p>
+        <div class="lbl">Aspect ratio</div>
+        <div class="chips">
+          <div class="chip">32:9</div><div class="chip on">21:9</div><div class="chip">16:9</div>
+          <div class="chip">16:10</div><div class="chip">4:3</div><div class="chip">5:4</div>
+          <div class="chip">1:1</div><div class="chip">Custom…</div>
+        </div>
+        <div class="lbl">Monitor</div>
+        <div class="combo">DISPLAY1 · 2560×1440 · primary <span>▼</span></div>
+        <div style="margin-top:10px">
+          <div class="togglerow"><div class="toggle on"></div> Black backdrop behind the game</div>
+          <div class="togglerow"><div class="toggle on"></div> Keep applied (re-strip stubborn borders)</div>
+        </div>
+        <div class="preview">Result: <b>2560 × 1097</b> centered · bars 171 px top &amp; bottom</div>
+        <div class="actions">
+          <button class="btn primary">⛶ &nbsp;Apply fake fullscreen</button>
+          <button class="btn">Restore</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3>Overlays</h3>
+        <p class="sub">Kept above the game. Click-through passes mouse to the game.</p>
+        <div class="ovl">
+          <div class="ico" style="background:linear-gradient(135deg,#4CD48B,#5B8CFF)">💬</div>
+          <div class="t">Discord — #general</div>
+          <small>Click-through</small><div class="toggle on"></div>
+          <button class="btn ghost">✕</button>
+        </div>
+        <button class="btn" style="align-self:flex-start">＋ Add selected as overlay</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="foot">✓ Applied 2560 × 1097 to "Hollow Knight" — Ctrl+Alt+F restores.</div>
+</div>
+</body>
+</html>

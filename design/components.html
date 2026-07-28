@@ -1,0 +1,90 @@
+<!-- @dsCard group="Components" name="Controls" subtitle="Buttons, list rows, toggles, combo, status" -->
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<style>
+  :root{
+    --bg:#131318; --panel:#1B1B22; --elevated:#23232C;
+    --border:#2E2E3A; --border-strong:#3D3D4C;
+    --text:#F0F0F6; --dim:#9494A6;
+    --accent:#5B8CFF; --accent-hover:#78A2FF; --accent-press:#4A78E8;
+    --success:#4CD48B; --danger:#FF6464;
+  }
+  body{margin:0;padding:24px;background:var(--bg);color:var(--text);
+       font-family:'Segoe UI Variable','Segoe UI',system-ui,sans-serif;font-size:13px}
+  h2{font-size:13px;text-transform:uppercase;letter-spacing:.08em;color:var(--dim);margin:22px 0 10px}
+  .row{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+
+  .btn{border:1px solid var(--border-strong);background:var(--elevated);color:var(--text);
+       border-radius:6px;padding:8px 16px;font-size:13px;cursor:pointer}
+  .btn:hover{background:#2A2A35;border-color:#4A4A5C}
+  .btn.primary{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:600}
+  .btn.primary:hover{background:var(--accent-hover)}
+  .btn.ghost{background:transparent;border-color:transparent;color:var(--dim)}
+  .btn.ghost:hover{color:var(--danger);background:rgba(255,100,100,.08)}
+  .btn.sm{padding:5px 10px;font-size:12px}
+
+  .item{width:360px;display:flex;align-items:center;gap:10px;padding:9px 12px;border-radius:6px;
+        border:1px solid transparent}
+  .item:hover{background:var(--elevated)}
+  .item.sel{background:rgba(91,140,255,.12);border-color:rgba(91,140,255,.45)}
+  .item .ico{width:26px;height:26px;border-radius:6px;background:linear-gradient(135deg,#5B8CFF,#9B5BFF);
+             display:flex;align-items:center;justify-content:center;font-size:13px}
+  .item .t{flex:1;min-width:0}
+  .item .t b{display:block;font-weight:400;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .item .t span{font-size:11px;color:var(--dim)}
+  .badge{font-size:10px;font-weight:600;letter-spacing:.05em;padding:2px 7px;border-radius:99px;
+         background:rgba(76,212,139,.15);color:var(--success);border:1px solid rgba(76,212,139,.35)}
+
+  .toggle{width:34px;height:18px;border-radius:99px;background:var(--border-strong);position:relative;cursor:pointer}
+  .toggle::after{content:'';position:absolute;top:2px;left:2px;width:14px;height:14px;border-radius:50%;
+                 background:#B9B9C6;transition:.15s}
+  .toggle.on{background:var(--accent)}
+  .toggle.on::after{left:18px;background:#fff}
+
+  .combo{width:220px;background:var(--elevated);border:1px solid var(--border-strong);border-radius:6px;
+         padding:8px 12px;display:flex;justify-content:space-between;align-items:center}
+  .combo span{color:var(--dim);font-size:10px}
+
+  .status{width:420px;border-radius:6px;padding:9px 12px;font-size:12px;display:flex;gap:8px;align-items:center}
+  .status.ok{background:rgba(76,212,139,.1);border:1px solid rgba(76,212,139,.3);color:var(--success)}
+  .status.err{background:rgba(255,100,100,.1);border:1px solid rgba(255,100,100,.3);color:var(--danger)}
+  .kbd{font-size:11px;background:var(--elevated);border:1px solid var(--border-strong);border-bottom-width:2px;
+       border-radius:4px;padding:1px 6px;color:var(--text)}
+</style>
+</head>
+<body>
+  <h2>Buttons</h2>
+  <div class="row">
+    <button class="btn primary">Apply fake fullscreen</button>
+    <button class="btn">Restore</button>
+    <button class="btn sm">Refresh</button>
+    <button class="btn ghost sm">✕</button>
+  </div>
+
+  <h2>Window list row — default / hover / selected</h2>
+  <div class="item"><div class="ico">🎮</div><div class="t"><b>Hollow Knight</b><span>hollow_knight</span></div></div>
+  <div class="item" style="background:var(--elevated)"><div class="ico" style="background:linear-gradient(135deg,#FF8A5B,#FF5B8C)">🦊</div><div class="t"><b>Mozilla Firefox</b><span>firefox</span></div></div>
+  <div class="item sel"><div class="ico">🎮</div><div class="t"><b>Hollow Knight</b><span>hollow_knight</span></div><span class="badge">ACTIVE</span></div>
+
+  <h2>Overlay row</h2>
+  <div class="item" style="width:420px">
+    <div class="ico" style="background:linear-gradient(135deg,#4CD48B,#5B8CFF)">💬</div>
+    <div class="t"><b>Discord</b><span>discord</span></div>
+    <span style="font-size:11px;color:var(--dim)">Click-through</span>
+    <div class="toggle on"></div>
+    <button class="btn ghost sm">✕</button>
+  </div>
+
+  <h2>Combo / dropdown</h2>
+  <div class="combo">21:9 &nbsp;·&nbsp; ultrawide <span>▼</span></div>
+
+  <h2>Status + hotkey hint</h2>
+  <div class="status ok">✓ Applied 3440 × 1440 to "Hollow Knight"</div>
+  <div style="height:8px"></div>
+  <div class="status err">✕ Window runs elevated — restart as administrator</div>
+  <div style="height:12px"></div>
+  <div style="font-size:12px;color:var(--dim)">Toggle with <span class="kbd">Ctrl</span> + <span class="kbd">Alt</span> + <span class="kbd">F</span></div>
+</body>
+</html>

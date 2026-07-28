@@ -1,0 +1,52 @@
+<!-- @dsCard group="Foundations" name="Tokens" subtitle="Colors & type — dark gaming palette" -->
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<style>
+  :root{
+    --bg:#131318; --panel:#1B1B22; --elevated:#23232C;
+    --border:#2E2E3A; --border-strong:#3D3D4C;
+    --text:#F0F0F6; --dim:#9494A6;
+    --accent:#5B8CFF; --accent-hover:#78A2FF; --accent-press:#4A78E8;
+    --success:#4CD48B; --danger:#FF6464;
+  }
+  body{margin:0;padding:24px;background:var(--bg);color:var(--text);
+       font-family:'Segoe UI Variable','Segoe UI',system-ui,sans-serif}
+  h2{font-size:13px;text-transform:uppercase;letter-spacing:.08em;color:var(--dim);margin:20px 0 10px}
+  .row{display:flex;gap:10px;flex-wrap:wrap}
+  .sw{width:120px;border:1px solid var(--border);border-radius:8px;overflow:hidden}
+  .sw .c{height:52px}
+  .sw .l{padding:6px 8px;font-size:11px;background:var(--panel)}
+  .sw .l b{display:block;font-size:11px}
+  .sw .l span{color:var(--dim);font-size:10px}
+  .type div{margin:6px 0}
+</style>
+</head>
+<body>
+  <h2>Color</h2>
+  <div class="row">
+    <div class="sw"><div class="c" style="background:#131318"></div><div class="l"><b>bg</b><span>#131318</span></div></div>
+    <div class="sw"><div class="c" style="background:#1B1B22"></div><div class="l"><b>panel</b><span>#1B1B22</span></div></div>
+    <div class="sw"><div class="c" style="background:#23232C"></div><div class="l"><b>elevated</b><span>#23232C</span></div></div>
+    <div class="sw"><div class="c" style="background:#2E2E3A"></div><div class="l"><b>border</b><span>#2E2E3A</span></div></div>
+    <div class="sw"><div class="c" style="background:#5B8CFF"></div><div class="l"><b>accent</b><span>#5B8CFF</span></div></div>
+    <div class="sw"><div class="c" style="background:#4CD48B"></div><div class="l"><b>success</b><span>#4CD48B</span></div></div>
+    <div class="sw"><div class="c" style="background:#FF6464"></div><div class="l"><b>danger</b><span>#FF6464</span></div></div>
+    <div class="sw"><div class="c" style="background:#F0F0F6"></div><div class="l"><b>text</b><span>#F0F0F6</span></div></div>
+    <div class="sw"><div class="c" style="background:#9494A6"></div><div class="l"><b>text-dim</b><span>#9494A6</span></div></div>
+  </div>
+
+  <h2>Type — Segoe UI Variable</h2>
+  <div class="type">
+    <div style="font-size:20px;font-weight:600">Window title / 20 SemiBold</div>
+    <div style="font-size:14px;font-weight:600">Section header / 14 SemiBold</div>
+    <div style="font-size:13px">Body / 13 Regular</div>
+    <div style="font-size:11px;color:var(--dim)">Caption, hints / 11 Regular dim</div>
+    <div style="font-size:11px;text-transform:uppercase;letter-spacing:.08em;color:var(--dim)">Overline label / 11 caps</div>
+  </div>
+
+  <h2>Shape</h2>
+  <div style="font-size:12px;color:var(--dim)">Panels: radius 8 · Controls: radius 6 · Accent focus ring 1px #5B8CFF</div>
+</body>
+</html>

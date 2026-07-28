@@ -1,0 +1,288 @@
+using System.ComponentModel;
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Text.Json;
+using FakeFullscreen.Native;
+
+namespace FakeFullscreen.Services;
+
+public class SavedWindowState
+{
+    public uint ProcessId { get; set; }
+    public string ProcessName { get; set; } = "";
+    public long Style { get; set; }
+    public long ExStyle { get; set; }
+    public int Left { get; set; }
+    public int Top { get; set; }
+    public int Width { get; set; }
+    public int Height { get; set; }
+    public bool WasMaximized { get; set; }
+}
+
+/// <summary>
+/// Applies/restores fake fullscreen on a target window and persists the
+/// original state to disk so a crash never leaves the window mangled.
+/// </summary>
+public class FullscreenController
+{
+    private static readonly string StateDir =
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "FakeFullscreen");
+    private static readonly string StateFile = Path.Combine(StateDir, "restore-state.json");
+
+    private BackdropWindow? _backdrop;
+
+    public IntPtr TargetHwnd { get; private set; }
+    public SavedWindowState? Saved { get; private set; }
+    public RECT AppliedRect { get; private set; }
+    public RECT MonitorRect { get; private set; }
+    public bool IsApplied => TargetHwnd != IntPtr.Zero;
+
+    /// <summary>Letterbox bar above the game (height 0 when the game reaches the top edge).</summary>
+    public RECT TopBar => new()
+    {
+        Left = MonitorRect.Left,
+        Top = MonitorRect.Top,
+        Right = MonitorRect.Right,
+        Bottom = AppliedRect.Top
+    };
+
+    /// <summary>Letterbox bar below the game (height 0 when the game reaches the bottom edge).</summary>
+    public RECT BottomBar => new()
+    {
+        Left = MonitorRect.Left,
+        Top = AppliedRect.Bottom,
+        Right = MonitorRect.Right,
+        Bottom = MonitorRect.Bottom
+    };
+
+    private const long StripStyles = Win32.WS_CAPTION | Win32.WS_THICKFRAME |
+        Win32.WS_MINIMIZEBOX | Win32.WS_MAXIMIZEBOX | Win32.WS_SYSMENU;
+
+    /// <summary>Largest rect with the given ratio inside the monitor (physical px).
+    /// Alignment controls the letterboxed axis: Center, Top (bars below), Bottom (bars above).</summary>
+    public static RECT ComputeTargetRect(RECT monitor, double ratioW, double ratioH,
+        string alignment = "Center")
+    {
+        double ratio = ratioW / ratioH;
+        int mw = monitor.Width, mh = monitor.Height;
+
+        int w, h;
+        if ((double)mw / mh >= ratio)
+        {
+            h = mh;
+            w = (int)Math.Round(mh * ratio);
+        }
+        else
+        {
+            w = mw;
+            h = (int)Math.Round(mw / ratio);
+        }
+
+        int x = monitor.Left + (mw - w) / 2;
+        int y = alignment switch
+        {
+            "Top" => monitor.Top,
+            "Bottom" => monitor.Top + (mh - h),
+            _ => monitor.Top + (mh - h) / 2
+        };
+        return new RECT { Left = x, Top = y, Right = x + w, Bottom = y + h };
+    }
+
+    /// <summary>Heuristic: window already covers the monitor with no caption — likely borderless
+    /// or exclusive fullscreen. Used to warn the user before applying.</summary>
+    public static bool LooksFullscreenAlready(IntPtr hwnd, RECT monitor)
+    {
+        if (!Win32.GetWindowRect(hwnd, out var rect)) return false;
+        var style = Win32.GetWindowLongPtr(hwnd, Win32.GWL_STYLE);
+        return (style & Win32.WS_CAPTION) == 0 &&
+               rect.Left <= monitor.Left && rect.Top <= monitor.Top &&
+               rect.Right >= monitor.Right && rect.Bottom >= monitor.Bottom;
+    }
+
+    public void Apply(IntPtr hwnd, uint pid, string processName, RECT monitor,
+        double ratioW, double ratioH, bool useBackdrop, string alignment = "Center")
+    {
+        bool reapplySameWindow = IsApplied && TargetHwnd == hwnd;
+        if (IsApplied && !reapplySameWindow)
+            Restore();
+
+        var wasMaximized = Win32.IsZoomed(hwnd);
+        if (wasMaximized || Win32.IsIconic(hwnd))
+            Win32.ShowWindow(hwnd, Win32.SW_RESTORE);
+
+        if (!reapplySameWindow)
+        {
+            var style = Win32.GetWindowLongPtr(hwnd, Win32.GWL_STYLE);
+            var exStyle = Win32.GetWindowLongPtr(hwnd, Win32.GWL_EXSTYLE);
+            Win32.GetWindowRect(hwnd, out var rect);
+
+            Saved = new SavedWindowState
+            {
+                ProcessId = pid,
+                ProcessName = processName,
+                Style = style,
+                ExStyle = exStyle,
+                Left = rect.Left,
+                Top = rect.Top,
+                Width = rect.Width,
+                Height = rect.Height,
+                WasMaximized = wasMaximized
+            };
+        }
+
+        var newStyle = Win32.GetWindowLongPtr(hwnd, Win32.GWL_STYLE) & ~StripStyles;
+        Marshal.SetLastPInvokeError(0);
+        var prev = Win32.SetWindowLongPtr(hwnd, Win32.GWL_STYLE, newStyle);
+        if (prev == 0 && Marshal.GetLastPInvokeError() != 0)
+            throw new Win32Exception(Marshal.GetLastPInvokeError(),
+                "Could not modify the window. If the target app runs as administrator, restart FakeFullscreen as administrator too.");
+
+        var target = ComputeTargetRect(monitor, ratioW, ratioH, alignment);
+        Win32.SetWindowPos(hwnd, Win32.HWND_TOP, target.Left, target.Top,
+            target.Width, target.Height, Win32.SWP_FRAMECHANGED);
+        Win32.SetForegroundWindow(hwnd);
+
+        TargetHwnd = hwnd;
+        AppliedRect = target;
+        MonitorRect = monitor;
+
+        if (useBackdrop)
+        {
+            if (_backdrop == null)
+            {
+                _backdrop = new BackdropWindow();
+                _backdrop.Show();
+            }
+            _backdrop.PlaceBehind(hwnd, monitor);
+        }
+        else
+        {
+            CloseBackdrop();
+        }
+
+        PersistState();
+    }
+
+    /// <summary>Re-assert stripped style, position and backdrop (some games restore their border).</summary>
+    public void Reassert()
+    {
+        if (!IsApplied) return;
+        if (!Win32.IsWindow(TargetHwnd)) { Clear(); return; }
+
+        var style = Win32.GetWindowLongPtr(TargetHwnd, Win32.GWL_STYLE);
+        if ((style & StripStyles) != 0)
+        {
+            Win32.SetWindowLongPtr(TargetHwnd, Win32.GWL_STYLE, style & ~StripStyles);
+            Win32.SetWindowPos(TargetHwnd, IntPtr.Zero, AppliedRect.Left, AppliedRect.Top,
+                AppliedRect.Width, AppliedRect.Height,
+                Win32.SWP_FRAMECHANGED | Win32.SWP_NOZORDER | Win32.SWP_NOACTIVATE);
+        }
+        else
+        {
+            Win32.GetWindowRect(TargetHwnd, out var rect);
+            if (rect.Left != AppliedRect.Left || rect.Top != AppliedRect.Top ||
+                rect.Width != AppliedRect.Width || rect.Height != AppliedRect.Height)
+            {
+                Win32.SetWindowPos(TargetHwnd, IntPtr.Zero, AppliedRect.Left, AppliedRect.Top,
+                    AppliedRect.Width, AppliedRect.Height,
+                    Win32.SWP_NOZORDER | Win32.SWP_NOACTIVATE);
+            }
+        }
+
+    }
+
+    /// <summary>Backdrop is only shown while the game (or a friendly window, e.g. an overlay)
+    /// holds focus. Alt-tabbing away hides the bars and never fights for focus.</summary>
+    public void UpdateBackdropVisibility(Func<IntPtr, bool>? isFriendly = null)
+    {
+        if (!IsApplied || _backdrop == null) return;
+        if (!Win32.IsWindow(TargetHwnd)) return;
+
+        var fg = Win32.GetForegroundWindow();
+        bool focused = fg == TargetHwnd || fg == _backdrop.Handle || (isFriendly?.Invoke(fg) ?? false);
+
+        if (focused)
+        {
+            if (!_backdrop.IsVisible)
+                _backdrop.Show(); // ShowActivated=false, never steals focus
+            if (Win32.GetWindow(TargetHwnd, Win32.GW_HWNDNEXT) != _backdrop.Handle)
+                _backdrop.PlaceBehind(TargetHwnd, MonitorRect);
+        }
+        else if (_backdrop.IsVisible)
+        {
+            _backdrop.Hide();
+        }
+    }
+
+    public void Restore()
+    {
+        if (TargetHwnd != IntPtr.Zero && Saved != null && Win32.IsWindow(TargetHwnd))
+            RestoreWindow(TargetHwnd, Saved);
+        Clear();
+    }
+
+    private static void RestoreWindow(IntPtr hwnd, SavedWindowState s)
+    {
+        Win32.SetWindowLongPtr(hwnd, Win32.GWL_STYLE, s.Style);
+        Win32.SetWindowLongPtr(hwnd, Win32.GWL_EXSTYLE, s.ExStyle);
+        Win32.SetWindowPos(hwnd, IntPtr.Zero, s.Left, s.Top, s.Width, s.Height,
+            Win32.SWP_FRAMECHANGED | Win32.SWP_NOZORDER);
+        if (s.WasMaximized)
+            Win32.ShowWindow(hwnd, 3 /* SW_MAXIMIZE */);
+    }
+
+    private void Clear()
+    {
+        TargetHwnd = IntPtr.Zero;
+        Saved = null;
+        CloseBackdrop();
+        try { if (File.Exists(StateFile)) File.Delete(StateFile); } catch { }
+    }
+
+    private void CloseBackdrop()
+    {
+        _backdrop?.Close();
+        _backdrop = null;
+    }
+
+    private void PersistState()
+    {
+        try
+        {
+            Directory.CreateDirectory(StateDir);
+            File.WriteAllText(StateFile, JsonSerializer.Serialize(Saved));
+        }
+        catch { }
+    }
+
+    /// <summary>Crash recovery: if a previous run left a window mangled, fix it.</summary>
+    public static bool TryRecoverFromPreviousCrash()
+    {
+        try
+        {
+            if (!File.Exists(StateFile)) return false;
+            var saved = JsonSerializer.Deserialize<SavedWindowState>(File.ReadAllText(StateFile));
+            File.Delete(StateFile);
+            if (saved == null) return false;
+
+            // Find a window of the same process that is missing its caption
+            IntPtr found = IntPtr.Zero;
+            Win32.EnumWindows((hwnd, _) =>
+            {
+                if (!Win32.IsWindowVisible(hwnd)) return true;
+                Win32.GetWindowThreadProcessId(hwnd, out var pid);
+                if (pid != saved.ProcessId) return true;
+                if (Win32.GetWindow(hwnd, Win32.GW_OWNER) != IntPtr.Zero) return true;
+                var style = Win32.GetWindowLongPtr(hwnd, Win32.GWL_STYLE);
+                if ((style & Win32.WS_CAPTION) != 0) return true; // already has a border, not ours
+                found = hwnd;
+                return false;
+            }, IntPtr.Zero);
+
+            if (found == IntPtr.Zero) return false;
+            RestoreWindow(found, saved);
+            return true;
+        }
+        catch { return false; }
+    }
+}
