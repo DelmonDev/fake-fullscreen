@@ -16,15 +16,17 @@ Rewritten in C# / WPF (.NET 8). The original Python version lives on the
 - **Draws a black backdrop** across the rest of the monitor so the desktop never shows through the
   letterbox bars. The backdrop only renders while the game is focused, so alt-tabbing away hides it
   instantly and nothing ever steals focus.
-- **Keeps overlays on top** — pin any other window (chat, loot tracker, notes) above the game, with
-  optional per-overlay **click-through** so mouse input passes straight to the game underneath.
+- **Keeps overlays on top** — pin any other window (chat, loot tracker, notes) above the game, each
+  with its own **click-through** (mouse input passes straight to the game underneath), **opacity**
+  slider, and one-click **snap** into the top or bottom letterbox bar.
 - **Floating CT pill** — a small draggable button that sits over the letterbox bars, nearly
   invisible until hovered, that toggles click-through for every overlay in one click.
-- **Per-game profiles** — ratio, alignment, backdrop and the full overlay layout are saved per
-  executable and replayed automatically. Flip a profile to **Auto** and it applies itself the moment
-  the game takes focus.
+- **Per-game profiles** — ratio, alignment, backdrop and the full overlay layout (position,
+  click-through, opacity) are saved per executable and replayed automatically. Flip a profile to
+  **Auto** and it applies itself the moment the game takes focus. Profiles export and import as JSON.
 - **Global hotkey** (default `Ctrl+Alt+F`, rebindable) toggles fake fullscreen on whatever window is
-  focused, so you never have to alt-tab out of the game.
+  focused, so you never have to alt-tab out of the game. A **panic hotkey**
+  (`Ctrl+Alt+Shift+R`) restores the game and every overlay at once.
 - **Tray integration** — minimize to tray, restore or exit from the tray menu, optional launch at
   login and start-minimized.
 
