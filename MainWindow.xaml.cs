@@ -86,6 +86,11 @@ public partial class MainWindow : Window
     private bool _capturingHotkey;
     private bool _initializingSettings = true;
     private int _watchTicks;
+    private bool _exitRequested;
+
+    // What is actually applied right now. SaveProfile must use these rather than the UI
+    // controls, or adjusting an overlay would rewrite the profile with unrelated settings.
+    private GameProfile? _appliedSettings;
 
     public MainWindow()
     {
@@ -146,17 +151,17 @@ public partial class MainWindow : Window
         StartMinimizedCheck.IsChecked = _settings.StartMinimized;
         _initializingSettings = false;
 
+        // The manifest requires elevation, so this is expected to always be true; the badge
+        // just confirms it to the user.
         if (IsRunningAsAdmin())
-        {
-            AdminButton.Visibility = Visibility.Collapsed;
             AdminBadge.Visibility = Visibility.Visible;
-        }
 
         _watcher = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
         _watcher.Tick += Watcher_Tick;
         _watcher.Start();
 
         SetupTray();
+        Microsoft.Win32.SystemEvents.DisplaySettingsChanged += OnDisplaySettingsChanged;
 
         Activated += (_, _) =>
         {
@@ -198,8 +203,22 @@ public partial class MainWindow : Window
             Status($"Could not register hotkey {_settings.HotkeyDisplay} — another app already uses it. Set a different one under Settings.");
         }
 
-        Win32.RegisterHotKey(handle, PanicHotkeyId,
-            _settings.PanicModifiers | Win32.MOD_NOREPEAT, _settings.PanicVk);
+        if (!Win32.RegisterHotKey(handle, PanicHotkeyId,
+                _settings.PanicModifiers | Win32.MOD_NOREPEAT, _settings.PanicVk))
+        {
+            PanicDisplay.Text = _settings.PanicDisplay + "  — unavailable, taken by another app";
+            PanicDisplay.Foreground = (Brush)FindResource("DangerBrush");
+        }
+
+        UpdateHotkeyHints();
+    }
+
+    /// <summary>Keep every place that names a hotkey in sync after a rebind.</summary>
+    private void UpdateHotkeyHints()
+    {
+        HotkeyDisplay.Text = _settings.HotkeyDisplay;
+        HeaderHint.Text = $"{_settings.HotkeyDisplay} toggles the focused window · minimize hides to tray";
+        UpdateTrayText();
     }
 
     private IntPtr WndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
@@ -257,7 +276,7 @@ public partial class MainWindow : Window
             }
             else
             {
-                Status("Hotkey failed: " + error);
+                StatusError("Hotkey failed: " + error);
             }
             return;
         }
@@ -273,6 +292,7 @@ public partial class MainWindow : Window
             _controller.Apply(fg, fgPid, procName, mi.rcMonitor, rw, rh,
                 BackdropCheck.IsChecked == true, SelectedAlignment);
             _currentTarget = new WindowEntry { Hwnd = fg, ProcessId = fgPid, ProcessName = procName };
+            _appliedSettings = CaptureUiSettings();
             UpdateActiveFlags();
             SaveProfile(procName);
             var r = _controller.AppliedRect;
@@ -352,7 +372,7 @@ public partial class MainWindow : Window
             _settings.HotkeyVk = vk;
             _settings.HotkeyDisplay = display;
             SettingsService.Save(_settings);
-            UpdateTrayText();
+            UpdateHotkeyHints();
             EndHotkeyCapture($"Hotkey set to {display}.");
         }
         else
@@ -581,6 +601,7 @@ public partial class MainWindow : Window
             _controller.Apply(entry.Hwnd, entry.ProcessId, entry.ProcessName, mon.Rect,
                 rw, rh, BackdropCheck.IsChecked == true, SelectedAlignment);
             _currentTarget = entry;
+            _appliedSettings = CaptureUiSettings();
             UpdateActiveFlags();
 
             // Re-attach the game's saved overlays BEFORE re-saving the profile —
@@ -604,6 +625,7 @@ public partial class MainWindow : Window
             _autoApplyDismissed.Add(_controller.TargetHwnd);
         _controller.Restore();
         _currentTarget = null;
+        _appliedSettings = null;
         UpdateActiveFlags();
         Status("Window restored to its original style and position.");
     }
@@ -640,9 +662,60 @@ public partial class MainWindow : Window
         }
 
         _currentTarget = new WindowEntry { Hwnd = hwnd, ProcessId = pid, ProcessName = procName };
+        _appliedSettings = new GameProfile
+        {
+            RatioName = profile.RatioName,
+            RatioW = profile.RatioW,
+            RatioH = profile.RatioH,
+            Backdrop = profile.Backdrop,
+            Alignment = profile.Alignment
+        };
+        LoadProfileIntoUi(profile);
         UpdateActiveFlags();
         RestoreProfileOverlays(profile, hwnd);
         return true;
+    }
+
+    /// <summary>Snapshot the current control values as the live applied settings.</summary>
+    private GameProfile? CaptureUiSettings()
+    {
+        if (RatioCombo.SelectedItem is not RatioItem item || !TryGetRatio(out var rw, out var rh))
+            return null;
+        return new GameProfile
+        {
+            RatioName = item.Name,
+            RatioW = rw,
+            RatioH = rh,
+            Backdrop = BackdropCheck.IsChecked == true,
+            Alignment = SelectedAlignment
+        };
+    }
+
+    /// <summary>Mirror a profile's settings into the controls so the UI reflects what is live.</summary>
+    private void LoadProfileIntoUi(GameProfile p)
+    {
+        _loadingProfileIntoUi = true;
+        try
+        {
+            var ratios = (RatioItem[])RatioCombo.ItemsSource;
+            var match = ratios.FirstOrDefault(r => r.Name == p.RatioName);
+            if (match != null)
+            {
+                RatioCombo.SelectedItem = match;
+                if (match.IsCustom)
+                {
+                    CustomW.Text = p.RatioW.ToString();
+                    CustomH.Text = p.RatioH.ToString();
+                }
+            }
+            if (new[] { "Center", "Top", "Bottom" }.Contains(p.Alignment))
+                AlignList.SelectedItem = p.Alignment;
+            BackdropCheck.IsChecked = p.Backdrop;
+        }
+        finally
+        {
+            _loadingProfileIntoUi = false;
+        }
     }
 
     /// <summary>Foreground changed — if the new window belongs to a profiled game with Auto on,
@@ -672,7 +745,7 @@ public partial class MainWindow : Window
         {
             // Don't retry on every focus change for a window we can't touch
             _autoApplyDismissed.Add(hwnd);
-            Status($"Auto-apply for {procName} failed: {error}");
+            StatusError($"Auto-apply for {procName} failed: {error}");
         }
     }
 
@@ -809,15 +882,37 @@ public partial class MainWindow : Window
     private void SaveProfile(string processName)
     {
         if (string.IsNullOrEmpty(processName)) return;
-        if (RatioCombo.SelectedItem is not RatioItem item || !TryGetRatio(out var rw, out var rh)) return;
+
+        // Prefer the settings that are actually applied; fall back to the UI only when
+        // nothing is applied yet (i.e. this save is what starts the session).
+        string ratioName;
+        double rw, rh;
+        bool backdrop;
+        string alignment;
+
+        if (_appliedSettings != null)
+        {
+            ratioName = _appliedSettings.RatioName;
+            rw = _appliedSettings.RatioW;
+            rh = _appliedSettings.RatioH;
+            backdrop = _appliedSettings.Backdrop;
+            alignment = _appliedSettings.Alignment;
+        }
+        else
+        {
+            if (RatioCombo.SelectedItem is not RatioItem item || !TryGetRatio(out rw, out rh)) return;
+            ratioName = item.Name;
+            backdrop = BackdropCheck.IsChecked == true;
+            alignment = SelectedAlignment;
+        }
 
         var profile = new GameProfile
         {
-            RatioName = item.Name,
+            RatioName = ratioName,
             RatioW = rw,
             RatioH = rh,
-            Backdrop = BackdropCheck.IsChecked == true,
-            Alignment = SelectedAlignment,
+            Backdrop = backdrop,
+            Alignment = alignment,
             // Keep the user's Auto choice across re-saves
             AutoApply = _settings.Profiles.TryGetValue(processName, out var existing) && existing.AutoApply,
             Overlays = _overlays
@@ -873,6 +968,11 @@ public partial class MainWindow : Window
     /// <summary>Add an overlay to the live list and persist click-through toggles to the profile.</summary>
     private void AttachOverlay(OverlayEntry overlay)
     {
+        // Persist the pre-change style so a crash cannot leave this window stuck
+        // topmost / translucent / click-through with no record of how to undo it.
+        _controller.TrackOverlay(overlay.Window.ProcessId, overlay.Window.ProcessName,
+            overlay.OriginalExStyle);
+
         overlay.PropertyChanged += (_, args) =>
         {
             if (args.PropertyName is nameof(OverlayEntry.ClickThrough) or nameof(OverlayEntry.Opacity) &&
@@ -883,12 +983,60 @@ public partial class MainWindow : Window
     }
 
     /// <summary>Panic restore: undo the fake fullscreen and release every overlay at once.</summary>
+    /// <summary>Resolution change or monitor hotplug: refresh the monitor list, and re-fit the
+    /// applied game to the new geometry instead of fighting it back into a stale rectangle.</summary>
+    private void OnDisplaySettingsChanged(object? sender, EventArgs e)
+    {
+        Dispatcher.BeginInvoke(() =>
+        {
+            var previous = MonitorCombo.SelectedIndex;
+            LoadMonitors();
+            if (previous >= 0 && previous < MonitorCombo.Items.Count)
+                MonitorCombo.SelectedIndex = previous;
+
+            if (!_controller.IsApplied || _currentTarget == null || _appliedSettings == null)
+            {
+                UpdatePreview();
+                return;
+            }
+
+            if (!Win32.IsWindow(_controller.TargetHwnd))
+            {
+                _controller.Restore();
+                _currentTarget = null;
+                _appliedSettings = null;
+                UpdateActiveFlags();
+                return;
+            }
+
+            var hMon = Win32.MonitorFromWindow(_controller.TargetHwnd, Win32.MONITOR_DEFAULTTONEAREST);
+            var mi = new MONITORINFO { cbSize = Marshal.SizeOf<MONITORINFO>() };
+            if (!Win32.GetMonitorInfo(hMon, ref mi)) return;
+
+            try
+            {
+                _controller.Apply(_controller.TargetHwnd, _currentTarget.ProcessId,
+                    _currentTarget.ProcessName, mi.rcMonitor,
+                    _appliedSettings.RatioW, _appliedSettings.RatioH,
+                    _appliedSettings.Backdrop, _appliedSettings.Alignment);
+                var r = _controller.AppliedRect;
+                Status($"Display changed — refitted to {r.Width} × {r.Height}.");
+            }
+            catch (Win32Exception ex)
+            {
+                Status("Could not refit after the display change: " + ex.Message);
+            }
+            UpdatePreview();
+        });
+    }
+
     private void RestoreEverything()
     {
         if (_controller.IsApplied)
             _autoApplyDismissed.Add(_controller.TargetHwnd);
         _controller.Restore();
         _currentTarget = null;
+        _appliedSettings = null;
 
         foreach (var o in _overlays)
             if (Win32.IsWindow(o.Window.Hwnd))
@@ -1038,6 +1186,46 @@ public partial class MainWindow : Window
         return _ctButton;
     }
 
+    /// <summary>The pill is nearly transparent, so sitting over game content makes it impossible
+    /// to find. If its saved spot overlaps the game, move it into a letterbox bar instead.</summary>
+    private void ParkCtButtonOffGame(OverlayToggleWindow btn)
+    {
+        if (!_controller.IsApplied) return;
+
+        var dpi = VisualTreeHelper.GetDpi(this);
+        var game = _controller.AppliedRect;
+        double gl = game.Left / dpi.DpiScaleX, gt = game.Top / dpi.DpiScaleY;
+        double gr = game.Right / dpi.DpiScaleX, gb = game.Bottom / dpi.DpiScaleY;
+
+        bool overlapsGame = btn.Left + 20 > gl && btn.Left < gr && btn.Top + 15 > gt && btn.Top < gb;
+        if (!overlapsGame) return;
+
+        var bar = _controller.TopBar.Height > 0 ? _controller.TopBar : _controller.BottomBar;
+        if (bar.Height <= 0) return; // pillarboxed or exact fit — nowhere better to put it
+
+        btn.Left = bar.Left / dpi.DpiScaleX + 8;
+        btn.Top = (bar.Top + Math.Max(0, (bar.Height - 30) / 2)) / dpi.DpiScaleY;
+        _settings.CtButtonLeft = btn.Left;
+        _settings.CtButtonTop = btn.Top;
+        SettingsService.Save(_settings);
+    }
+
+    private void ResetCtButton_Click(object sender, RoutedEventArgs e)
+    {
+        var btn = EnsureCtButton();
+        btn.Left = 16;
+        btn.Top = 16;
+        ParkCtButtonOffGame(btn);
+        _settings.CtButtonLeft = btn.Left;
+        _settings.CtButtonTop = btn.Top;
+        SettingsService.Save(_settings);
+
+        if (btn.IsVisible)
+            Status($"Click-through pill moved to {btn.Left:0}, {btn.Top:0}.");
+        else
+            Status($"Pill position reset to {btn.Left:0}, {btn.Top:0}. It appears once a game is applied with at least one overlay, and is faint until you hover it.");
+    }
+
     private void ToggleAllClickThrough()
     {
         if (_overlays.Count == 0) return;
@@ -1068,6 +1256,7 @@ public partial class MainWindow : Window
             {
                 btn.SetState(_overlays.All(o => o.ClickThrough));
                 btn.Show();
+                ParkCtButtonOffGame(btn);
             }
         }
         else if (_ctButton?.IsVisible == true)
@@ -1109,7 +1298,11 @@ public partial class MainWindow : Window
         menu.Items.Add("Open FakeFullscreen", null, (_, _) => ShowFromTray());
         menu.Items.Add("Restore everything", null, (_, _) => RestoreEverything());
         menu.Items.Add(new WinForms.ToolStripSeparator());
-        menu.Items.Add("Exit", null, (_, _) => Close());
+        menu.Items.Add("Exit", null, (_, _) =>
+        {
+            _exitRequested = true;
+            Close();
+        });
 
         System.Drawing.Icon? icon = null;
         try
@@ -1202,21 +1395,6 @@ public partial class MainWindow : Window
 
     // ===== Misc =====
 
-    private void RestartAdmin_Click(object sender, RoutedEventArgs e)
-    {
-        var exe = Environment.ProcessPath;
-        if (exe == null) return;
-        try
-        {
-            Process.Start(new ProcessStartInfo(exe) { UseShellExecute = true, Verb = "runas" });
-            Application.Current.Shutdown();
-        }
-        catch (Win32Exception)
-        {
-            // User declined the UAC prompt
-        }
-    }
-
     private static bool IsRunningAsAdmin()
     {
         using var identity = WindowsIdentity.GetCurrent();
@@ -1225,9 +1403,26 @@ public partial class MainWindow : Window
 
     private void Status(string text) => StatusText.Text = text;
 
+    /// <summary>Status text is invisible while hidden in the tray, so failures also raise a balloon.</summary>
+    private void StatusError(string text)
+    {
+        StatusText.Text = text;
+        if (!IsVisible)
+            _tray?.ShowBalloonTip(4000, "FakeFullscreen", text, WinForms.ToolTipIcon.Warning);
+    }
+
     protected override void OnClosing(CancelEventArgs e)
     {
+        // Closing the window must not end a gaming session — only tray Exit really quits.
+        if (!_exitRequested)
+        {
+            e.Cancel = true;
+            HideToTray();
+            return;
+        }
+
         _watcher.Stop();
+        Microsoft.Win32.SystemEvents.DisplaySettingsChanged -= OnDisplaySettingsChanged;
         _controller.Restore();
         foreach (var o in _overlays)
             if (Win32.IsWindow(o.Window.Hwnd))

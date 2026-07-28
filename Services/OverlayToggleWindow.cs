@@ -14,6 +14,10 @@ namespace FakeFullscreen.Services;
 /// </summary>
 public class OverlayToggleWindow : Window
 {
+    /// <summary>Resting transparency — visible enough to find against the black bars,
+    /// faint enough to ignore. Goes fully opaque on hover.</summary>
+    public const double IdleOpacity = 0.30;
+
     private static readonly Brush OnBrush = new SolidColorBrush(Color.FromRgb(0x5B, 0x8C, 0xFF));
     private static readonly Brush OffBrush = new SolidColorBrush(Color.FromRgb(0x14, 0x14, 0x19));
     private static readonly Brush BorderBr = new SolidColorBrush(Color.FromRgb(0x2C, 0x2C, 0x35));
@@ -36,7 +40,7 @@ public class OverlayToggleWindow : Window
         ShowInTaskbar = false;
         ShowActivated = false;
         SizeToContent = SizeToContent.WidthAndHeight;
-        Opacity = 0.15;
+        Opacity = IdleOpacity;
         Cursor = Cursors.Hand;
         Title = "FakeFullscreen CT Toggle";
 
@@ -59,7 +63,7 @@ public class OverlayToggleWindow : Window
         Content = _pill;
 
         MouseEnter += (_, _) => Opacity = 1.0;
-        MouseLeave += (_, _) => Opacity = 0.15;
+        MouseLeave += (_, _) => Opacity = IdleOpacity;
         MouseLeftButtonDown += OnLeftButtonDown;
 
         SourceInitialized += (_, _) =>

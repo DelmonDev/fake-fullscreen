@@ -17,6 +17,16 @@ public class SavedWindowState
     public int Width { get; set; }
     public int Height { get; set; }
     public bool WasMaximized { get; set; }
+
+    /// <summary>Overlays altered while this target was applied, so a crash can be undone.</summary>
+    public List<SavedOverlayState> Overlays { get; set; } = new();
+}
+
+public class SavedOverlayState
+{
+    public uint ProcessId { get; set; }
+    public string ProcessName { get; set; } = "";
+    public long ExStyle { get; set; }
 }
 
 /// <summary>
@@ -168,6 +178,9 @@ public class FullscreenController
     {
         if (!IsApplied) return;
         if (!Win32.IsWindow(TargetHwnd)) { Clear(); return; }
+        // A minimized window reports rect -32000,-32000; repositioning it every tick
+        // would fight the user and prevent it from restoring normally.
+        if (Win32.IsIconic(TargetHwnd)) return;
 
         var style = Win32.GetWindowLongPtr(TargetHwnd, Win32.GWL_STYLE);
         if ((style & StripStyles) != 0)
@@ -196,7 +209,9 @@ public class FullscreenController
     public void UpdateBackdropVisibility(Func<IntPtr, bool>? isFriendly = null)
     {
         if (!IsApplied || _backdrop == null) return;
-        if (!Win32.IsWindow(TargetHwnd)) return;
+        // Target died — tear everything down, or the backdrop stays on screen forever
+        // and IsApplied blocks every future apply.
+        if (!Win32.IsWindow(TargetHwnd)) { Clear(); return; }
 
         var fg = Win32.GetForegroundWindow();
         bool focused = fg == TargetHwnd || fg == _backdrop.Handle || (isFriendly?.Invoke(fg) ?? false);
@@ -255,6 +270,20 @@ public class FullscreenController
         catch { }
     }
 
+    /// <summary>Record an overlay's pre-change style so a crash can be undone on next launch.</summary>
+    public void TrackOverlay(uint pid, string processName, long originalExStyle)
+    {
+        if (Saved == null) return;
+        if (Saved.Overlays.Any(o => o.ProcessId == pid)) return;
+        Saved.Overlays.Add(new SavedOverlayState
+        {
+            ProcessId = pid,
+            ProcessName = processName,
+            ExStyle = originalExStyle
+        });
+        PersistState();
+    }
+
     /// <summary>Crash recovery: if a previous run left a window mangled, fix it.</summary>
     public static bool TryRecoverFromPreviousCrash()
     {
@@ -265,6 +294,8 @@ public class FullscreenController
             File.Delete(StateFile);
             if (saved == null) return false;
 
+            RecoverOverlays(saved);
+
             // Find a window of the same process that is missing its caption
             IntPtr found = IntPtr.Zero;
             Win32.EnumWindows((hwnd, _) =>
@@ -272,6 +303,8 @@ public class FullscreenController
                 if (!Win32.IsWindowVisible(hwnd)) return true;
                 Win32.GetWindowThreadProcessId(hwnd, out var pid);
                 if (pid != saved.ProcessId) return true;
+                // Windows recycles PIDs — without this the wrong app's window gets restyled
+                if (!ProcessNameMatches(pid, saved.ProcessName)) return true;
                 if (Win32.GetWindow(hwnd, Win32.GW_OWNER) != IntPtr.Zero) return true;
                 var style = Win32.GetWindowLongPtr(hwnd, Win32.GWL_STYLE);
                 if ((style & Win32.WS_CAPTION) != 0) return true; // already has a border, not ours
@@ -284,5 +317,37 @@ public class FullscreenController
             return true;
         }
         catch { return false; }
+    }
+
+    private static bool ProcessNameMatches(uint pid, string expected)
+    {
+        if (string.IsNullOrEmpty(expected)) return true;
+        var path = Win32.GetProcessExePath(pid);
+        if (path == null) return false;
+        return Path.GetFileNameWithoutExtension(path)
+            .Equals(expected, StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>Undo click-through / transparency / topmost left on overlay windows by a crash.</summary>
+    private static void RecoverOverlays(SavedWindowState saved)
+    {
+        if (saved.Overlays.Count == 0) return;
+
+        foreach (var ov in saved.Overlays)
+        {
+            Win32.EnumWindows((hwnd, _) =>
+            {
+                if (!Win32.IsWindowVisible(hwnd)) return true;
+                if (Win32.GetWindow(hwnd, Win32.GW_OWNER) != IntPtr.Zero) return true;
+                Win32.GetWindowThreadProcessId(hwnd, out var pid);
+                if (!ProcessNameMatches(pid, ov.ProcessName)) return true;
+
+                Win32.SetLayeredWindowAttributes(hwnd, 0, 255, Win32.LWA_ALPHA);
+                Win32.SetWindowLongPtr(hwnd, Win32.GWL_EXSTYLE, ov.ExStyle);
+                Win32.SetWindowPos(hwnd, Win32.HWND_NOTOPMOST, 0, 0, 0, 0,
+                    Win32.SWP_NOMOVE | Win32.SWP_NOSIZE | Win32.SWP_NOACTIVATE);
+                return true;
+            }, IntPtr.Zero);
+        }
     }
 }

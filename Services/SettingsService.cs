@@ -65,24 +65,40 @@ public static class SettingsService
     private const string RunValue = "FakeFullscreen";
     private const string TaskName = "FakeFullscreen";
 
+    private static string BackupPath => FilePath + ".bak";
+
     public static AppSettings Load()
     {
-        try
+        // Try the live file, then the backup — a truncated write must never silently
+        // wipe every profile.
+        foreach (var path in new[] { FilePath, BackupPath })
         {
-            if (File.Exists(FilePath))
-                return JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(FilePath)) ?? new AppSettings();
+            try
+            {
+                if (!File.Exists(path)) continue;
+                var parsed = JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(path));
+                if (parsed != null) return parsed;
+            }
+            catch { }
         }
-        catch { }
         return new AppSettings();
     }
 
+    /// <summary>Write atomically: a full temp file that replaces the original, keeping the
+    /// previous version as a backup. A crash mid-write can never truncate the real file.</summary>
     public static void Save(AppSettings settings)
     {
         try
         {
             Directory.CreateDirectory(Dir);
-            File.WriteAllText(FilePath, JsonSerializer.Serialize(settings,
-                new JsonSerializerOptions { WriteIndented = true }));
+            var json = JsonSerializer.Serialize(settings, new JsonSerializerOptions { WriteIndented = true });
+            var tmp = FilePath + ".tmp";
+            File.WriteAllText(tmp, json);
+
+            if (File.Exists(FilePath))
+                File.Replace(tmp, FilePath, BackupPath, ignoreMetadataErrors: true);
+            else
+                File.Move(tmp, FilePath);
         }
         catch { }
     }

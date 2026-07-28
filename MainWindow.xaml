@@ -25,8 +25,8 @@
                     <TextBlock Text="ADMIN" FontSize="9" FontWeight="Bold" VerticalAlignment="Center"
                                Foreground="{StaticResource SuccessBrush}"/>
                 </Border>
-                <TextBlock DockPanel.Dock="Right" HorizontalAlignment="Right" VerticalAlignment="Center"
-                           FontSize="12" Foreground="{StaticResource FgDimBrush}"
+                <TextBlock x:Name="HeaderHint" DockPanel.Dock="Right" HorizontalAlignment="Right"
+                           VerticalAlignment="Center" FontSize="12" Foreground="{StaticResource FgDimBrush}"
                            Text="Ctrl+Alt+F toggles the focused window · minimize hides to tray"/>
             </DockPanel>
         </Border>
@@ -272,8 +272,11 @@
                                 </ItemsControl.ItemTemplate>
                             </ItemsControl>
 
-                            <Button Content="＋  Add selected as overlay" Click="AddOverlay_Click"
-                                    HorizontalAlignment="Left"/>
+                            <StackPanel Orientation="Horizontal">
+                                <Button Content="＋  Add selected as overlay" Click="AddOverlay_Click"/>
+                                <Button Content="Find CT pill" Margin="6,0,0,0" Click="ResetCtButton_Click"
+                                        ToolTip="Move the floating click-through pill back into the letterbox bar"/>
+                            </StackPanel>
                         </StackPanel>
                     </Border>
 
@@ -371,8 +374,6 @@
                         </Expander>
                     </Border>
 
-                    <Button x:Name="AdminButton" Content="Restart as Administrator" Click="RestartAdmin_Click"
-                            HorizontalAlignment="Left"/>
                 </StackPanel>
             </ScrollViewer>
         </Grid>
