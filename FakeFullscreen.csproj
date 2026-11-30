@@ -11,6 +11,8 @@
     <AssemblyName>FakeFullscreen</AssemblyName>
     <RootNamespace>FakeFullscreen</RootNamespace>
     <Version>2.1.0</Version>
+    <!-- Keep the local build folder (and Windows user name) out of the shipped binary -->
+    <PathMap>$(MSBuildProjectDirectory)=/_/</PathMap>
     <ApplicationIcon>icon.ico</ApplicationIcon>
   </PropertyGroup>
 
