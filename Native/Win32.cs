@@ -26,11 +26,15 @@ public static class Win32
     public const int GWL_STYLE = -16;
     public const int GWL_EXSTYLE = -20;
 
+    public const long WS_VISIBLE = 0x10000000;
     public const long WS_CAPTION = 0x00C00000;
     public const long WS_THICKFRAME = 0x00040000;
     public const long WS_MINIMIZEBOX = 0x00020000;
     public const long WS_MAXIMIZEBOX = 0x00010000;
     public const long WS_SYSMENU = 0x00080000;
+    public const long WS_MAXIMIZE = 0x01000000;
+    public const long WS_POPUP = 0x80000000;
+    public const long WS_OVERLAPPEDWINDOW = 0x00CF0000;
 
     public const long WS_EX_LAYERED = 0x00080000;
     public const long WS_EX_TRANSPARENT = 0x00000020;
@@ -50,6 +54,7 @@ public static class Win32
     public static readonly IntPtr HWND_TOP = IntPtr.Zero;
 
     public const int SW_RESTORE = 9;
+    public const int SW_SHOW = 5;
 
     public const uint WM_GETICON = 0x007F;
     public const int ICON_SMALL = 0;
@@ -159,6 +164,8 @@ public static class Win32
     public static extern int DwmGetWindowAttribute(IntPtr hwnd, int dwAttribute, out int pvAttribute, int cbAttribute);
 
     public const int DWMWA_USE_IMMERSIVE_DARK_MODE = 20;
+    public const int DWMWA_BORDER_COLOR = 34;   // Windows 11+, COLORREF 0x00BBGGRR
+    public const int DWMWA_CAPTION_COLOR = 35;  // Windows 11+, COLORREF 0x00BBGGRR
 
     [DllImport("dwmapi.dll")]
     public static extern int DwmSetWindowAttribute(IntPtr hwnd, int dwAttribute, ref int pvAttribute, int cbAttribute);
@@ -171,6 +178,12 @@ public static class Win32
 
     [DllImport("user32.dll")]
     public static extern IntPtr GetForegroundWindow();
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct POINT { public int X, Y; }
+
+    [DllImport("user32.dll")]
+    public static extern bool GetCursorPos(out POINT lpPoint);
 
     public const uint LWA_ALPHA = 0x2;
 
@@ -189,6 +202,140 @@ public static class Win32
 
     [DllImport("user32.dll")]
     public static extern bool UnhookWinEvent(IntPtr hWinEventHook);
+
+    // ===== Low-level keyboard hook (watches Alt+Enter, never swallows it) =====
+
+    public delegate IntPtr LowLevelKeyboardProc(int nCode, IntPtr wParam, IntPtr lParam);
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct KBDLLHOOKSTRUCT
+    {
+        public uint vkCode, scanCode, flags, time;
+        public IntPtr dwExtraInfo;
+    }
+
+    public const int WH_KEYBOARD_LL = 13;
+    public const int WM_KEYDOWN = 0x0100, WM_KEYUP = 0x0101, WM_SYSKEYDOWN = 0x0104, WM_SYSKEYUP = 0x0105;
+    public const uint LLKHF_INJECTED = 0x10, LLKHF_ALTDOWN = 0x20;
+
+    [DllImport("user32.dll", SetLastError = true)]
+    public static extern IntPtr SetWindowsHookEx(int idHook, LowLevelKeyboardProc lpfn, IntPtr hMod, uint dwThreadId);
+
+    [DllImport("user32.dll")]
+    public static extern bool UnhookWindowsHookEx(IntPtr hhk);
+
+    [DllImport("user32.dll")]
+    public static extern IntPtr CallNextHookEx(IntPtr hhk, int nCode, IntPtr wParam, IntPtr lParam);
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
+    public static extern IntPtr GetModuleHandle(string? lpModuleName);
+
+    // ===== Display modes (stretch option) =====
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    public struct DEVMODE
+    {
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string dmDeviceName;
+        public ushort dmSpecVersion, dmDriverVersion, dmSize, dmDriverExtra;
+        public uint dmFields;
+        public int dmPositionX, dmPositionY;
+        public uint dmDisplayOrientation, dmDisplayFixedOutput;
+        public short dmColor, dmDuplex, dmYResolution, dmTTOption, dmCollate;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string dmFormName;
+        public ushort dmLogPixels;
+        public uint dmBitsPerPel, dmPelsWidth, dmPelsHeight, dmDisplayFlags, dmDisplayFrequency,
+            dmICMMethod, dmICMIntent, dmMediaType, dmDitherType, dmReserved1, dmReserved2,
+            dmPanningWidth, dmPanningHeight;
+    }
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    public struct MONITORINFOEX
+    {
+        public int cbSize;
+        public RECT rcMonitor;
+        public RECT rcWork;
+        public uint dwFlags;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string szDevice;
+    }
+
+    public const int ENUM_CURRENT_SETTINGS = -1;
+    public const uint DM_DISPLAYFIXEDOUTPUT = 0x20000000;
+    public const uint DMDFO_STRETCH = 1;
+    public const uint CDS_FULLSCREEN = 0x4;
+    public const int DISP_CHANGE_SUCCESSFUL = 0;
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    public static extern bool EnumDisplaySettings(string? lpszDeviceName, int iModeNum, ref DEVMODE lpDevMode);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    public static extern int ChangeDisplaySettingsEx(string? lpszDeviceName, ref DEVMODE lpDevMode,
+        IntPtr hwnd, uint dwflags, IntPtr lParam);
+
+    /// <summary>Null DEVMODE overload: reverts the device to its registry (normal) mode.</summary>
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    public static extern int ChangeDisplaySettingsEx(string? lpszDeviceName, IntPtr lpDevMode,
+        IntPtr hwnd, uint dwflags, IntPtr lParam);
+
+    [DllImport("user32.dll")]
+    public static extern IntPtr MonitorFromRect(ref RECT lprc, uint dwFlags);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    public static extern bool GetMonitorInfo(IntPtr hMonitor, ref MONITORINFOEX lpmi);
+
+    public static DEVMODE NewDevMode() =>
+        new() { dmSize = (ushort)Marshal.SizeOf<DEVMODE>(), dmDeviceName = "", dmFormName = "" };
+
+    // ===== Synthetic keys =====
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct KEYBDINPUT
+    {
+        public ushort wVk, wScan;
+        public uint dwFlags, time;
+        public IntPtr dwExtraInfo;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct MOUSEINPUT
+    {
+        public int dx, dy;
+        public uint mouseData, dwFlags, time;
+        public IntPtr dwExtraInfo;
+    }
+
+    [StructLayout(LayoutKind.Explicit)]
+    public struct InputUnion
+    {
+        [FieldOffset(0)] public MOUSEINPUT mi; // largest member — fixes the union size
+        [FieldOffset(0)] public KEYBDINPUT ki;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct INPUT
+    {
+        public uint type;
+        public InputUnion U;
+    }
+
+    [DllImport("user32.dll", SetLastError = true)]
+    public static extern uint SendInput(uint nInputs, INPUT[] pInputs, int cbSize);
+
+    /// <summary>Press and release Alt+Enter as one atomic batch, so a modifier can never be
+    /// left logically held down.</summary>
+    public static void SendAltEnter()
+    {
+        static INPUT Key(ushort vk, ushort scan, bool up) => new()
+        {
+            type = 1, // INPUT_KEYBOARD
+            U = new InputUnion { ki = new KEYBDINPUT { wVk = vk, wScan = scan, dwFlags = up ? 2u : 0u } }
+        };
+        var batch = new[]
+        {
+            Key(0x12, 0x38, false), Key(0x0D, 0x1C, false),
+            Key(0x0D, 0x1C, true), Key(0x12, 0x38, true)
+        };
+        SendInput((uint)batch.Length, batch, Marshal.SizeOf<INPUT>());
+    }
 
     public const uint PROCESS_QUERY_LIMITED_INFORMATION = 0x1000;
 

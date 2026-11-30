@@ -109,9 +109,110 @@ public class FullscreenController
                rect.Right >= monitor.Right && rect.Bottom >= monitor.Bottom;
     }
 
-    public void Apply(IntPtr hwnd, uint pid, string processName, RECT monitor,
-        double ratioW, double ratioH, bool useBackdrop, string alignment = "Center")
+    // ===== Stretch: temporary display-mode switch =====
+
+    /// <summary>Display device whose mode we switched for stretching; null when not stretched.</summary>
+    private string? _stretchDevice;
+    public bool IsStretched => _stretchDevice != null;
+
+    private static RECT? DeviceRect(string device)
     {
+        var dm = Win32.NewDevMode();
+        if (!Win32.EnumDisplaySettings(device, Win32.ENUM_CURRENT_SETTINGS, ref dm)) return null;
+        return new RECT
+        {
+            Left = dm.dmPositionX,
+            Top = dm.dmPositionY,
+            Right = dm.dmPositionX + (int)dm.dmPelsWidth,
+            Bottom = dm.dmPositionY + (int)dm.dmPelsHeight
+        };
+    }
+
+    /// <summary>Switch the monitor to a real display mode with the requested ratio so the GPU
+    /// stretches it across the whole panel. Borderless games never change the display mode
+    /// themselves, so driver "full panel" scaling otherwise has nothing to act on.
+    /// The mode is set with CDS_FULLSCREEN: temporary, never written to the registry, and
+    /// Windows reverts it by itself if this process dies. Returns the new monitor rect.</summary>
+    private RECT EnterStretch(RECT monitor, double ratioW, double ratioH)
+    {
+        if (_stretchDevice != null)
+            return DeviceRect(_stretchDevice) ?? monitor;
+
+        var want = ComputeTargetRect(monitor, ratioW, ratioH);
+        if (want.Width == monitor.Width && want.Height == monitor.Height)
+            return monitor; // ratio already fills the monitor — nothing to stretch
+
+        var mi = new Win32.MONITORINFOEX { cbSize = Marshal.SizeOf<Win32.MONITORINFOEX>(), szDevice = "" };
+        var hMon = Win32.MonitorFromRect(ref monitor, Win32.MONITOR_DEFAULTTONEAREST);
+        if (!Win32.GetMonitorInfo(hMon, ref mi) || string.IsNullOrEmpty(mi.szDevice))
+            throw new InvalidOperationException("Stretch: could not resolve the display device.");
+        string device = mi.szDevice;
+
+        var current = Win32.NewDevMode();
+        Win32.EnumDisplaySettings(device, Win32.ENUM_CURRENT_SETTINGS, ref current);
+
+        // Candidate modes: same ratio, no larger than the monitor.
+        double ratio = ratioW / ratioH;
+        var modes = new List<Win32.DEVMODE>();
+        for (int i = 0; ; i++)
+        {
+            var dm = Win32.NewDevMode();
+            if (!Win32.EnumDisplaySettings(device, i, ref dm)) break;
+            if (dm.dmPelsWidth > monitor.Width || dm.dmPelsHeight > monitor.Height) continue;
+            if (dm.dmBitsPerPel != current.dmBitsPerPel) continue;
+            if (Math.Abs((double)dm.dmPelsWidth / dm.dmPelsHeight - ratio) > 0.01) continue;
+            modes.Add(dm);
+        }
+        if (modes.Count == 0)
+            throw new InvalidOperationException(
+                $"Stretch: the display has no mode with that ratio (wanted about {want.Width} × {want.Height}). " +
+                "Add it as a custom resolution in the GPU control panel first.");
+
+        // Exact size first, else the largest; then the current refresh rate, else the highest.
+        var best = modes
+            .OrderByDescending(m => m.dmPelsWidth == want.Width && m.dmPelsHeight == want.Height)
+            .ThenByDescending(m => (long)m.dmPelsWidth * m.dmPelsHeight)
+            .ThenByDescending(m => m.dmDisplayFrequency == current.dmDisplayFrequency)
+            .ThenByDescending(m => m.dmDisplayFrequency)
+            .ThenByDescending(m => m.dmDisplayFixedOutput == Win32.DMDFO_STRETCH)
+            .First();
+
+        // Ask for stretch explicitly; fall back to the driver's default scaling if refused.
+        var stretched = best;
+        stretched.dmDisplayFixedOutput = Win32.DMDFO_STRETCH;
+        stretched.dmFields |= Win32.DM_DISPLAYFIXEDOUTPUT;
+        int rc = Win32.ChangeDisplaySettingsEx(device, ref stretched, IntPtr.Zero, Win32.CDS_FULLSCREEN, IntPtr.Zero);
+        if (rc != Win32.DISP_CHANGE_SUCCESSFUL)
+            rc = Win32.ChangeDisplaySettingsEx(device, ref best, IntPtr.Zero, Win32.CDS_FULLSCREEN, IntPtr.Zero);
+        if (rc != Win32.DISP_CHANGE_SUCCESSFUL)
+            throw new InvalidOperationException(
+                $"Stretch: switching to {best.dmPelsWidth} × {best.dmPelsHeight} failed (code {rc}).");
+
+        _stretchDevice = device;
+        return DeviceRect(device) ?? monitor;
+    }
+
+    /// <summary>Put the display back on its normal mode. Returns the restored monitor rect.</summary>
+    private RECT? ExitStretch()
+    {
+        if (_stretchDevice == null) return null;
+        var device = _stretchDevice;
+        _stretchDevice = null;
+        Win32.ChangeDisplaySettingsEx(device, IntPtr.Zero, IntPtr.Zero, 0, IntPtr.Zero);
+        return DeviceRect(device);
+    }
+
+    public void Apply(IntPtr hwnd, uint pid, string processName, RECT monitor,
+        double ratioW, double ratioH, bool useBackdrop, string alignment = "Center",
+        bool stretch = false)
+    {
+        // Never touch a hidden window. Games (Unreal especially) hide their window while
+        // switching display mode; restyling it mid-flight can leave it hidden with no
+        // WS_VISIBLE — a black screen that is missing from alt-tab and unrecoverable.
+        if (!Win32.IsWindowVisible(hwnd))
+            throw new InvalidOperationException(
+                "That window is hidden right now — the game may be switching display mode. Try again once it is on screen.");
+
         bool reapplySameWindow = IsApplied && TargetHwnd == hwnd;
         if (IsApplied && !reapplySameWindow)
             Restore();
@@ -140,6 +241,21 @@ public class FullscreenController
             };
         }
 
+        // Display mode goes first (after the snapshot above captured the original geometry):
+        // the window is then fitted to whatever monitor rect results.
+        try
+        {
+            if (stretch)
+                monitor = EnterStretch(monitor, ratioW, ratioH);
+            else if (_stretchDevice != null)
+                monitor = ExitStretch() ?? monitor;
+        }
+        catch
+        {
+            if (!reapplySameWindow) Saved = null;
+            throw;
+        }
+
         var newStyle = Win32.GetWindowLongPtr(hwnd, Win32.GWL_STYLE) & ~StripStyles;
         Marshal.SetLastPInvokeError(0);
         var prev = Win32.SetWindowLongPtr(hwnd, Win32.GWL_STYLE, newStyle);
@@ -148,8 +264,9 @@ public class FullscreenController
                 "Could not modify the window. If the target app runs as administrator, restart FakeFullscreen as administrator too.");
 
         var target = ComputeTargetRect(monitor, ratioW, ratioH, alignment);
+        // SWP_SHOWWINDOW guarantees we can never leave the target hidden
         Win32.SetWindowPos(hwnd, Win32.HWND_TOP, target.Left, target.Top,
-            target.Width, target.Height, Win32.SWP_FRAMECHANGED);
+            target.Width, target.Height, Win32.SWP_FRAMECHANGED | Win32.SWP_SHOWWINDOW);
         Win32.SetForegroundWindow(hwnd);
 
         TargetHwnd = hwnd;
@@ -170,6 +287,21 @@ public class FullscreenController
             CloseBackdrop();
         }
 
+        // Stretched: keep the game out of independent flip, or the driver letterboxes it
+        if (_stretchDevice != null)
+        {
+            if (_pin == null)
+            {
+                _pin = new CompositionPinWindow();
+                _pin.Show();
+            }
+            _pin.Place(target);
+        }
+        else
+        {
+            ClosePin();
+        }
+
         PersistState();
     }
 
@@ -181,6 +313,9 @@ public class FullscreenController
         // A minimized window reports rect -32000,-32000; repositioning it every tick
         // would fight the user and prevent it from restoring normally.
         if (Win32.IsIconic(TargetHwnd)) return;
+        // Hidden means the game is mid display-mode change — back off entirely rather than
+        // forcing style and geometry onto a window that is being rebuilt.
+        if (!Win32.IsWindowVisible(TargetHwnd)) return;
 
         var style = Win32.GetWindowLongPtr(TargetHwnd, Win32.GWL_STYLE);
         if ((style & StripStyles) != 0)
@@ -229,8 +364,30 @@ public class FullscreenController
         }
     }
 
+    /// <summary>Let go of the window without touching it, for a game switching itself to windowed
+    /// (Alt+Enter) — restoring our snapshot would fight that switch. The stretched display mode
+    /// stays on: the user wants the game's resolution for as long as it runs, windowed or not.
+    /// Re-applying picks the mode up again; <see cref="EndDetachedStretch"/> drops it once the
+    /// game is gone.</summary>
+    public void ReleaseKeepDisplayMode()
+    {
+        TargetHwnd = IntPtr.Zero;
+        Saved = null;
+        ClosePin();
+        CloseBackdrop();
+        try { if (File.Exists(StateFile)) File.Delete(StateFile); } catch { }
+    }
+
+    /// <summary>Stretch left on by <see cref="ReleaseKeepDisplayMode"/> with no window applied.</summary>
+    public void EndDetachedStretch()
+    {
+        if (!IsApplied) ExitStretch();
+    }
+
     public void Restore()
     {
+        // Native mode back first, so the window is restored onto the real desktop geometry
+        ExitStretch();
         if (TargetHwnd != IntPtr.Zero && Saved != null && Win32.IsWindow(TargetHwnd))
             RestoreWindow(TargetHwnd, Saved);
         Clear();
@@ -238,10 +395,13 @@ public class FullscreenController
 
     private static void RestoreWindow(IntPtr hwnd, SavedWindowState s)
     {
-        Win32.SetWindowLongPtr(hwnd, Win32.GWL_STYLE, s.Style);
+        // Force WS_VISIBLE back on: restoring a style snapshot that was captured without it
+        // would hide the window for good.
+        Win32.SetWindowLongPtr(hwnd, Win32.GWL_STYLE, s.Style | Win32.WS_VISIBLE);
         Win32.SetWindowLongPtr(hwnd, Win32.GWL_EXSTYLE, s.ExStyle);
         Win32.SetWindowPos(hwnd, IntPtr.Zero, s.Left, s.Top, s.Width, s.Height,
-            Win32.SWP_FRAMECHANGED | Win32.SWP_NOZORDER);
+            Win32.SWP_FRAMECHANGED | Win32.SWP_NOZORDER | Win32.SWP_SHOWWINDOW);
+        Win32.ShowWindow(hwnd, Win32.SW_SHOW);
         if (s.WasMaximized)
             Win32.ShowWindow(hwnd, 3 /* SW_MAXIMIZE */);
     }
@@ -250,8 +410,18 @@ public class FullscreenController
     {
         TargetHwnd = IntPtr.Zero;
         Saved = null;
+        ExitStretch(); // also covers the game closing while stretched
+        ClosePin();
         CloseBackdrop();
         try { if (File.Exists(StateFile)) File.Delete(StateFile); } catch { }
+    }
+
+    private CompositionPinWindow? _pin;
+
+    private void ClosePin()
+    {
+        _pin?.Close();
+        _pin = null;
     }
 
     private void CloseBackdrop()

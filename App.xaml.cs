@@ -3,6 +3,12 @@ using System.Windows;
 using FakeFullscreen.Native;
 using FakeFullscreen.Services;
 
+// The app runs elevated. Every native library it uses (user32, dwmapi, AMD's atiadlxx…)
+// lives in System32, so never look in the exe's own folder first — a DLL planted next to a
+// portable copy would otherwise load into an admin process.
+[assembly: System.Runtime.InteropServices.DefaultDllImportSearchPaths(
+    System.Runtime.InteropServices.DllImportSearchPath.System32)]
+
 namespace FakeFullscreen;
 
 public partial class App : Application

@@ -9,6 +9,7 @@ public class OverlayEntry : INotifyPropertyChanged
     public long OriginalExStyle { get; }
 
     private bool _clickThrough;
+    private bool _suspended;
     private int _opacity = 100;
 
     public OverlayEntry(WindowEntry window)
@@ -28,6 +29,24 @@ public class OverlayEntry : INotifyPropertyChanged
             Raise(nameof(ClickThrough));
         }
     }
+
+    /// <summary>Temporarily disables click-through without changing the user's setting.
+    /// Set while the game is not in the foreground, so an overlay can never be left
+    /// unclickable with no way to reach it. Deliberately not persisted and not raising
+    /// PropertyChanged — it is transient state, not a profile setting.</summary>
+    public bool Suspended
+    {
+        get => _suspended;
+        set
+        {
+            if (_suspended == value) return;
+            _suspended = value;
+            ApplyStyles();
+        }
+    }
+
+    /// <summary>True when click-through is actually in effect right now.</summary>
+    public bool ClickThroughActive => _clickThrough && !_suspended;
 
     /// <summary>Window transparency in percent (20–100).</summary>
     public int Opacity
@@ -49,12 +68,13 @@ public class OverlayEntry : INotifyPropertyChanged
         if (!Win32.IsWindow(Window.Hwnd)) return;
 
         var ex = Win32.GetWindowLongPtr(Window.Hwnd, Win32.GWL_EXSTYLE);
-        bool needsLayered = _clickThrough || _opacity < 100;
+        bool clickThrough = ClickThroughActive;
+        bool needsLayered = clickThrough || _opacity < 100;
 
         if (needsLayered) ex |= Win32.WS_EX_LAYERED;
         else if ((OriginalExStyle & Win32.WS_EX_LAYERED) == 0) ex &= ~Win32.WS_EX_LAYERED;
 
-        if (_clickThrough) ex |= Win32.WS_EX_TRANSPARENT;
+        if (clickThrough) ex |= Win32.WS_EX_TRANSPARENT;
         else ex &= ~Win32.WS_EX_TRANSPARENT;
 
         Win32.SetWindowLongPtr(Window.Hwnd, Win32.GWL_EXSTYLE, ex);
