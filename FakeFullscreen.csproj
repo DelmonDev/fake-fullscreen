@@ -17,6 +17,11 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <!-- Header logo; design/icon.png is the 1024 px master that icon.ico is made from -->
+    <Resource Include="Assets\logo.png" />
+  </ItemGroup>
+
+  <ItemGroup>
     <!-- WinForms is referenced only for Screen.AllScreens; keep its namespace out of implicit usings -->
     <Using Remove="System.Windows.Forms" />
     <Using Remove="System.Drawing" />

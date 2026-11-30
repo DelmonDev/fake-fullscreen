@@ -30,88 +30,27 @@ public partial class MainWindow : Window
 
     private class ProfileVm : INotifyPropertyChanged
     {
-        private readonly Action _save;
         public string Key { get; }
         public GameProfile Profile { get; }
 
-        public ProfileVm(string key, GameProfile profile, Action save)
+        public ProfileVm(string key, GameProfile profile)
         {
-            Key = key; Profile = profile; _save = save;
+            Key = key; Profile = profile;
         }
 
         public string Summary =>
             $"{Profile.RatioName} · {Profile.Alignment}" + (Profile.Stretch ? " · stretch" : "") +
-            (Profile.FocusRes.Length > 0 ? $" · focus {Profile.FocusRes}" : "") +
+            (Profile.AutoApply ? " · auto" : "") +
+            (Profile.FocusRes.Length > 0
+                ? $" · focus {Profile.FocusRes}" + (Profile.FocusResHold ? " hold" : "")
+                : "") +
             (Profile is { ColorEnabled: true, Color: { } c } ? $" · sat {c.Saturation}%" : "") +
             (Profile.Overlays.Count > 0
                 ? " · overlays: " + string.Join(", ", Profile.Overlays.Select(o => o.ProcessName))
                 : "");
 
-        public bool AutoApply
-        {
-            get => Profile.AutoApply;
-            set
-            {
-                if (Profile.AutoApply == value) return;
-                Profile.AutoApply = value;
-                _save();
-                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(AutoApply)));
-            }
-        }
-
-        public const string FocusResOff = "Focus res: off";
-        private static List<string>? s_focusResOptions;
-
-        /// <summary>"off" plus every resolution the display offers (enumerated once).</summary>
-        public IReadOnlyList<string> FocusResOptions
-        {
-            get
-            {
-                s_focusResOptions ??= new[] { FocusResOff }.Concat(FocusResolutionService.ListModes()).ToList();
-                // A saved mode the display no longer lists must still show as selected
-                if (Profile.FocusRes.Length > 0 && !s_focusResOptions.Contains(Profile.FocusRes))
-                    s_focusResOptions.Add(Profile.FocusRes);
-                return s_focusResOptions;
-            }
-        }
-
-        public string FocusRes
-        {
-            get => Profile.FocusRes.Length > 0 ? Profile.FocusRes : FocusResOff;
-            set
-            {
-                var v = value is null or FocusResOff ? "" : value;
-                if (Profile.FocusRes == v) return;
-                Profile.FocusRes = v;
-                _save();
-                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(FocusRes)));
-                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Summary)));
-            }
-        }
-
-        public bool FocusResRefresh
-        {
-            get => Profile.FocusResRefresh;
-            set
-            {
-                if (Profile.FocusResRefresh == value) return;
-                Profile.FocusResRefresh = value;
-                _save();
-                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(FocusResRefresh)));
-            }
-        }
-
-        public bool FocusResHold
-        {
-            get => Profile.FocusResHold;
-            set
-            {
-                if (Profile.FocusResHold == value) return;
-                Profile.FocusResHold = value;
-                _save();
-                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(FocusResHold)));
-            }
-        }
+        public void NotifySummary() =>
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Summary)));
 
         public event PropertyChangedEventHandler? PropertyChanged;
     }
@@ -155,6 +94,7 @@ public partial class MainWindow : Window
     private readonly ObservableCollection<ProfileVm> _profiles = new();
     private readonly HashSet<IntPtr> _autoApplyDismissed = new();
     private bool _loadingProfileIntoUi;
+    private bool _refreshingProfiles;
     private bool _loadingWindows;
     private DateTime _lastLoad = DateTime.MinValue;
     private bool _capturingHotkey;
@@ -184,13 +124,19 @@ public partial class MainWindow : Window
             }
         }
         if (_settings.LastRatioName == "2560×1080") { _settings.LastRatioName = "21:9"; migrated = true; }
+
+        // The 3440×1440 chip was the only one named by resolution; it is now 21.5:9
+        foreach (var p in _settings.Profiles.Values)
+            if (p.RatioName == "3440×1440") { p.RatioName = "21.5:9"; migrated = true; }
+        if (_settings.LastRatioName == "3440×1440") { _settings.LastRatioName = "21.5:9"; migrated = true; }
         if (migrated) SettingsService.Save(_settings);
 
+        // Widest first. Both ultrawides keep their exact panel ratio rather than a rounded one.
         RatioCombo.ItemsSource = new[]
         {
             new RatioItem("32:9", 32, 9),
-            new RatioItem("21:9", 2560, 1080), // true ultrawide 2.37:1, not the naive 2.33
-            new RatioItem("3440×1440", 3440, 1440),
+            new RatioItem("21.5:9", 3440, 1440), // 3440×1440, 2.39:1
+            new RatioItem("21:9", 2560, 1080),   // 2560×1080, 2.37:1, not the naive 2.33
             new RatioItem("16:9", 16, 9),
             new RatioItem("16:10", 16, 10),
             new RatioItem("3:2", 3, 2),
@@ -200,6 +146,7 @@ public partial class MainWindow : Window
             new RatioItem("Custom…", 0, 0, IsCustom: true)
         };
         AlignList.ItemsSource = new[] { "Center", "Top", "Bottom" };
+        InitProfileEditor();
 
         LoadMonitors();
         LoadWindows();
@@ -727,12 +674,26 @@ public partial class MainWindow : Window
 
     // ===== Profiles =====
 
-    private void RefreshProfiles()
+    /// <summary>Rebuild the profile list. Keeps the selected profile selected (or selects
+    /// <paramref name="select"/>) without loading it into the Fullscreen controls again.</summary>
+    private void RefreshProfiles(string? select = null)
     {
-        _profiles.Clear();
-        foreach (var (key, profile) in _settings.Profiles.OrderBy(p => p.Key, StringComparer.OrdinalIgnoreCase))
-            _profiles.Add(new ProfileVm(key, profile, () => SettingsService.Save(_settings)));
+        select ??= (ProfilesList.SelectedItem as ProfileVm)?.Key;
+        _refreshingProfiles = true;
+        try
+        {
+            _profiles.Clear();
+            foreach (var (key, profile) in _settings.Profiles.OrderBy(p => p.Key, StringComparer.OrdinalIgnoreCase))
+                _profiles.Add(new ProfileVm(key, profile));
+            ProfilesList.SelectedItem = select == null ? null
+                : _profiles.FirstOrDefault(v => v.Key.Equals(select, StringComparison.OrdinalIgnoreCase));
+        }
+        finally
+        {
+            _refreshingProfiles = false;
+        }
         NoProfilesText.Visibility = _profiles.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        LoadEditor(ProfilesList.SelectedItem as ProfileVm);
         RefreshColorTargets();
     }
 
@@ -852,7 +813,10 @@ public partial class MainWindow : Window
 
     private void ProfilesList_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (ProfilesList.SelectedItem is not ProfileVm vm) return;
+        if (_refreshingProfiles) return;
+        var vm = ProfilesList.SelectedItem as ProfileVm;
+        LoadEditor(vm);
+        if (vm == null) return;
         var p = vm.Profile;
 
         // Load the profile's settings into the controls without re-saving UI state mid-way

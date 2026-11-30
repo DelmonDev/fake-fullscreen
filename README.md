@@ -10,7 +10,7 @@ Rewritten in C# / WPF (.NET 8). The original Python version lives on the
 ## What it does
 
 - **Lists every open window** with its icon and process name, filterable.
-- **Applies a chosen aspect ratio** — 32:9, 21:9 (true 2560×1080), 3440×1440, 16:9, 16:10, 3:2,
+- **Applies a chosen aspect ratio** — 32:9, 21.5:9 (3440×1440), 21:9 (true 2560×1080), 16:9, 16:10, 3:2,
   4:3, 5:4, 1:1, or a custom `W:H` — by stripping the window border, resizing to the largest
   rectangle of that ratio that fits, and centering it (or aligning it top / bottom).
 - **Draws a black backdrop** across the rest of the monitor so the desktop never shows through the
@@ -38,8 +38,13 @@ Rewritten in C# / WPF (.NET 8). The original Python version lives on the
   without dropping the game's resolution. Alt+Enter again goes back to fake fullscreen.
 - **Per-game profiles** — ratio, alignment, backdrop, stretch, focus resolution, colour and the
   full overlay layout (position, click-through, opacity) are saved per executable and replayed
-  automatically. Flip a profile to
-  **Auto** and it applies itself the moment the game takes focus. Profiles export and import as JSON.
+  automatically. Flip a profile to **Auto** and it applies itself the moment the game takes focus.
+  Profiles export and import as JSON.
+- **Profile editor** — select a profile to edit it in place: process name, ratio, position,
+  backdrop, stretch, Auto, focus resolution (picked from the modes the display really offers, with
+  **Rescan** after adding a custom resolution) and Hold / Refresh. Changes save immediately.
+  **New** makes a profile without the game running, named after the window selected in the list;
+  **Duplicate** copies one to another game.
 - **Global hotkey** (default `Ctrl+Alt+F`, rebindable) toggles fake fullscreen on whatever window is
   focused, so you never have to alt-tab out of the game. A **panic hotkey**
   (`Ctrl+Alt+Shift+R`) restores the game and every overlay at once.
@@ -76,7 +81,8 @@ dotnet publish -c Release -r win-x64 --self-contained -p:PublishSingleFile=true 
    resized by any external tool.
 2. Pick the window from the list, choose a ratio and position, then hit **Apply** (or double-click
    the row). A profile is saved automatically.
-   Optional: set a focus resolution for the game in **Profiles**, and its display colour in
+   Or build the profile by hand: **Profiles → New**, type the process name (`cod` for `cod.exe`)
+   or pick a running game, then set ratio, focus resolution and the rest; colour is set in
    **Color**.
 3. In future sessions just press `Ctrl+Alt+F` while the game is focused, or turn on **Auto** for
    that profile and it happens by itself.

@@ -14,10 +14,8 @@
         <Border DockPanel.Dock="Top" BorderBrush="{StaticResource BorderBrush2}"
                 BorderThickness="0,0,0,1" Padding="16,11">
             <DockPanel>
-                <Border Width="20" Height="20" CornerRadius="3" Background="{StaticResource LogoBrush}">
-                    <Border Width="12" Height="6" Background="{StaticResource OnAccentBrush}"
-                            HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                </Border>
+                <Image Source="/Assets/logo.png" Width="20" Height="20"
+                       RenderOptions.BitmapScalingMode="HighQuality"/>
                 <TextBlock Text="FakeFullscreen" FontSize="13" FontWeight="SemiBold"
                            VerticalAlignment="Center" Margin="10,0,8,0"/>
                 <TextBlock Text="2.1" Style="{StaticResource MonoDim}" FontSize="10"
@@ -318,7 +316,7 @@
                         <ScrollViewer Grid.Row="0" VerticalScrollBarVisibility="Auto">
                             <StackPanel Margin="16,16,10,12">
                                 <TextBlock Style="{StaticResource SubText}" Margin="0,0,6,12"
-                                           Text="Saved automatically when you apply to a game. Click a profile to load its settings. Auto applies it when the game launches."/>
+                                           Text="Saved automatically when you apply to a game, or make one with New. Select a profile to edit it below. Changes save as you make them and take effect the next time the game is focused or applied."/>
 
                                 <ListBox x:Name="ProfilesList" Background="Transparent" BorderThickness="0" Padding="0"
                                          ItemContainerStyle="{StaticResource WindowRow}"
@@ -344,35 +342,97 @@
                                                             Click="ProfileDelete_Click" Tag="{Binding}"/>
                                                 </Grid>
                                                 <TextBlock Text="{Binding Summary}" Style="{StaticResource MonoDim}"
-                                                           FontSize="10" TextWrapping="Wrap" Margin="0,3,0,9"/>
-                                                <StackPanel Orientation="Horizontal">
-                                                    <ComboBox Width="128" FontSize="11" VerticalAlignment="Center"
-                                                              ItemsSource="{Binding FocusResOptions}"
-                                                              SelectedItem="{Binding FocusRes, Mode=TwoWay}"
-                                                              ToolTip="Display resolution while this game is focused. Switches when the game gets focus, returns to normal when it loses it. Works without Apply."/>
-                                                    <CheckBox Content="Refresh" Margin="12,0,0,0" FontSize="11"
-                                                              IsChecked="{Binding FocusResRefresh, Mode=TwoWay}"
-                                                              ToolTip="After the focus resolution switches, send Alt+Enter twice to the game so its UI re-fits the new resolution."/>
-                                                    <CheckBox Content="Hold" Margin="12,0,0,0" FontSize="11"
-                                                              IsChecked="{Binding FocusResHold, Mode=TwoWay}"
-                                                              ToolTip="Keep the focus resolution until the game closes, instead of switching back every time you Alt+Tab out."/>
-                                                    <CheckBox Content="Auto" Margin="12,0,0,0" FontSize="11"
-                                                              IsChecked="{Binding AutoApply, Mode=TwoWay}"
-                                                              ToolTip="Apply this profile by itself when the game gets focus"/>
-                                                </StackPanel>
+                                                           FontSize="10" TextWrapping="Wrap" Margin="0,3,0,2"/>
                                             </StackPanel>
                                         </DataTemplate>
                                     </ListBox.ItemTemplate>
                                 </ListBox>
                                 <TextBlock x:Name="NoProfilesText" Style="{StaticResource SubText}"
-                                           Text="No profiles yet — apply fake fullscreen to a game to create one."/>
+                                           Text="No profiles yet — press New, or apply fake fullscreen to a game."/>
+
+                                <!-- Editor for the selected profile; every change saves immediately -->
+                                <Border x:Name="ProfileEditor" Style="{StaticResource Card}" Padding="14,4,14,14"
+                                        Margin="0,10,6,0" Visibility="Collapsed">
+                                    <StackPanel>
+                                        <TextBlock Text="PROCESS NAME" Style="{StaticResource OverlineLabel}" Margin="0,10,0,7"/>
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="Auto"/>
+                                            </Grid.ColumnDefinitions>
+                                            <TextBox x:Name="EdName" FontFamily="{StaticResource Mono}"
+                                                     KeyDown="EdName_KeyDown"
+                                                     ToolTip="The game's executable name without .exe. The profile matches it when the game is focused."/>
+                                            <Button Grid.Column="1" Content="Rename" Margin="6,0,0,0" Click="EdRename_Click"/>
+                                        </Grid>
+                                        <ComboBox x:Name="EdRunning" Margin="0,6,0,0" SelectionChanged="EdRunning_SelectionChanged"
+                                                  ToolTip="Fill in the process name of a window that is open right now"/>
+
+                                        <TextBlock Text="ASPECT RATIO" Style="{StaticResource OverlineLabel}"/>
+                                        <ComboBox x:Name="EdRatio" SelectionChanged="EdField_Changed"/>
+                                        <StackPanel x:Name="EdCustomPanel" Orientation="Horizontal" Margin="0,6,0,0"
+                                                    Visibility="Collapsed">
+                                            <TextBox x:Name="EdCustomW" Width="74" FontFamily="{StaticResource Mono}"
+                                                     TextChanged="EdField_Changed"/>
+                                            <TextBlock Text=":" VerticalAlignment="Center" Margin="8,0"
+                                                       Foreground="{StaticResource FgDimBrush}"/>
+                                            <TextBox x:Name="EdCustomH" Width="74" FontFamily="{StaticResource Mono}"
+                                                     TextChanged="EdField_Changed"/>
+                                        </StackPanel>
+
+                                        <TextBlock Text="POSITION" Style="{StaticResource OverlineLabel}"/>
+                                        <ComboBox x:Name="EdAlign" SelectionChanged="EdField_Changed"/>
+
+                                        <TextBlock Text="OPTIONS" Style="{StaticResource OverlineLabel}"/>
+                                        <CheckBox x:Name="EdBackdrop" Content="Black backdrop behind the game" Margin="0,0,0,9"
+                                                  Checked="EdField_Changed" Unchecked="EdField_Changed"/>
+                                        <CheckBox x:Name="EdStretch" Content="Stretch to fill (switch display resolution)" Margin="0,0,0,9"
+                                                  ToolTip="Switches the monitor to a real mode of the chosen ratio while applied, so the GPU stretches the game across the whole panel. Needs GPU scaling set to Full panel."
+                                                  Checked="EdField_Changed" Unchecked="EdField_Changed"/>
+                                        <CheckBox x:Name="EdAuto" Content="Apply by itself when the game is focused"
+                                                  Checked="EdField_Changed" Unchecked="EdField_Changed"/>
+
+                                        <TextBlock Text="FOCUS RESOLUTION" Style="{StaticResource OverlineLabel}"/>
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="Auto"/>
+                                            </Grid.ColumnDefinitions>
+                                            <ComboBox x:Name="EdFocusRes" SelectionChanged="EdField_Changed"
+                                                      ToolTip="Display resolution while this game is focused. Switches when the game gets focus, returns to normal when it loses it. Works without Apply."/>
+                                            <Button Grid.Column="1" Content="Rescan" Margin="6,0,0,0" Click="EdRescanModes_Click"
+                                                    ToolTip="Read the display's modes again. Use after adding a custom resolution in the GPU driver."/>
+                                        </Grid>
+                                        <CheckBox x:Name="EdHold" Content="Hold until the game closes" Margin="0,9,0,9"
+                                                  ToolTip="Keep the focus resolution until the game closes, instead of switching back every time you Alt+Tab out."
+                                                  Checked="EdField_Changed" Unchecked="EdField_Changed"/>
+                                        <CheckBox x:Name="EdRefresh" Content="Refresh the game's UI after switching"
+                                                  ToolTip="After the focus resolution switches, send Alt+Enter twice to the game so its UI re-fits the new resolution."
+                                                  Checked="EdField_Changed" Unchecked="EdField_Changed"/>
+
+                                        <TextBlock Text="COLOUR" Style="{StaticResource OverlineLabel}"/>
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="Auto"/>
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock x:Name="EdColorText" Style="{StaticResource MonoDim}" FontSize="10.5"
+                                                       VerticalAlignment="Center" TextWrapping="Wrap"/>
+                                            <Button Grid.Column="1" Content="Edit colour" Margin="6,0,0,0" Click="EdEditColor_Click"/>
+                                        </Grid>
+                                    </StackPanel>
+                                </Border>
                             </StackPanel>
                         </ScrollViewer>
 
                         <Border Grid.Row="1" BorderBrush="{StaticResource BorderBrush2}"
                                 BorderThickness="0,1,0,0" Padding="16,12">
                             <StackPanel Orientation="Horizontal">
-                                <Button Content="Export…" Click="ExportProfiles_Click"
+                                <Button Content="New" Click="NewProfile_Click"
+                                        ToolTip="Create a profile, named after the window selected in the list if there is one"/>
+                                <Button Content="Duplicate" Margin="6,0,0,0" Click="DuplicateProfile_Click"
+                                        ToolTip="Copy the selected profile under a new name"/>
+                                <Button Content="Export…" Margin="18,0,0,0" Click="ExportProfiles_Click"
                                         ToolTip="Save all profiles to a JSON file"/>
                                 <Button Content="Import…" Margin="6,0,0,0" Click="ImportProfiles_Click"
                                         ToolTip="Merge profiles from a JSON file"/>
