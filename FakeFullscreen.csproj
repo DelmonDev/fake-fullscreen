@@ -10,6 +10,7 @@
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <AssemblyName>FakeFullscreen</AssemblyName>
     <RootNamespace>FakeFullscreen</RootNamespace>
+    <Version>2.1.0</Version>
     <ApplicationIcon>icon.ico</ApplicationIcon>
   </PropertyGroup>
 
