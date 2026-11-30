@@ -18,7 +18,7 @@
                        RenderOptions.BitmapScalingMode="HighQuality"/>
                 <TextBlock Text="FakeFullscreen" FontSize="13" FontWeight="SemiBold"
                            VerticalAlignment="Center" Margin="10,0,8,0"/>
-                <TextBlock Text="2.1" Style="{StaticResource MonoDim}" FontSize="10"
+                <TextBlock Text="2.2" Style="{StaticResource MonoDim}" FontSize="10"
                            VerticalAlignment="Center" Margin="0,1,10,0"/>
                 <Border x:Name="AdminBadge" Style="{StaticResource Badge}" VerticalAlignment="Center"
                         Visibility="Collapsed">
